@@ -1,0 +1,48 @@
+# Dependencies and generated application output
+node_modules/
+dist/
+out/
+release/
+coverage/
+playwright-report/
+test-results/
+
+# Environment and credentials
+.env
+.env.*
+!.env.example
+auth-state/
+**/auth-state/
+**/*session*
+**/*token*
+
+# Local project data and extracted content
+project-workspaces/
+workspaces/
+captures/
+samples/raw/
+output/
+failures/
+reports/generated/
+media/
+logs/
+*.log
+*.har
+*.apk
+*.aab
+*.sqlite
+*.sqlite3
+*.db
+jadx-output/
+decompiled/
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.user
+*.suo
+
+# Document QA intermediates
+.docx-qa/

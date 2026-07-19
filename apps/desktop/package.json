@@ -1,0 +1,65 @@
+{
+  "name": "@stepwise/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "renderer:dev": "vite --config vite.renderer.config.ts",
+    "renderer:preview": "vite --config vite.renderer.config.ts --host 127.0.0.1 --port 4173",
+    "package:win": "electron-builder --win dir"
+  },
+  "dependencies": {
+    "@stepwise/adb": "workspace:*",
+    "@stepwise/appium": "workspace:*",
+    "@stepwise/checkpointing": "workspace:*",
+    "@stepwise/diagnostics": "workspace:*",
+    "@stepwise/domain": "workspace:*",
+    "@stepwise/emulator": "workspace:*",
+    "@stepwise/extraction-core": "workspace:*",
+    "@stepwise/import-export": "workspace:*",
+    "@stepwise/jadx": "workspace:*",
+    "@stepwise/network-observation": "workspace:*",
+    "@stepwise/process-runner": "workspace:*",
+    "@stepwise/project-store": "workspace:*",
+    "@stepwise/schemas": "workspace:*",
+    "@stepwise/test-fixtures": "workspace:*",
+    "@stepwise/validation": "workspace:*",
+    "pino": "10.3.1",
+    "react": "19.2.7",
+    "react-dom": "19.2.7",
+    "webdriverio": "9.29.1",
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "5.2.0",
+    "electron": "43.1.1",
+    "electron-builder": "26.15.3",
+    "electron-vite": "5.0.0",
+    "vite": "7.3.6"
+  },
+  "build": {
+    "appId": "com.stepwise.qbankextractor",
+    "productName": "STEPWISE QBank Extractor",
+    "asar": true,
+    "directories": {
+      "output": "../../release"
+    },
+    "files": [
+      "out/**/*",
+      "package.json"
+    ],
+    "extraMetadata": {
+      "dependencies": {}
+    },
+    "win": {
+      "target": [
+        "dir"
+      ],
+      "artifactName": "Stepwise-QBank-Extractor-${version}-${arch}.${ext}"
+    }
+  }
+}

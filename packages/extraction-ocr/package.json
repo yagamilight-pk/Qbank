@@ -1,0 +1,13 @@
+{
+  "name": "@stepwise/extraction-ocr",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "types": "./src/index.ts",
+  "dependencies": {
+    "@stepwise/domain": "workspace:*",
+    "@stepwise/extraction-core": "workspace:*",
+    "@stepwise/schemas": "workspace:*"
+  }
+}

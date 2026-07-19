@@ -1,0 +1,14 @@
+{
+  "name": "@stepwise/import-export",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "types": "./src/index.ts",
+  "dependencies": {
+    "@stepwise/checkpointing": "workspace:*",
+    "@stepwise/domain": "workspace:*",
+    "@stepwise/reporting": "workspace:*",
+    "@stepwise/schemas": "workspace:*"
+  }
+}

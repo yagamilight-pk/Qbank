@@ -1,0 +1,11 @@
+packages:
+  - apps/*
+  - packages/*
+
+allowBuilds:
+  electron: true
+  electron-builder: true
+  esbuild: true
+  edgedriver: false
+  electron-winstaller: false
+  geckodriver: false
