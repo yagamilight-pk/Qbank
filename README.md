@@ -2,6 +2,10 @@
 
 STEPWISE is a Windows-first Electron desktop application for extracting authorized Android question-bank content into auditable, validated JSONL. It keeps reconnaissance, extraction, validation, review, and staging-only publication separate so an operator can see exactly what happened and why.
 
+## Cross-account handoff
+
+Start a new session with [`PROJECT_CHECKLIST.md`](PROJECT_CHECKLIST.md), then read [`progress/CURRENT_STATUS.md`](progress/CURRENT_STATUS.md) and [`progress/VERIFICATION_LOG.md`](progress/VERIFICATION_LOG.md). Those files describe the complete build scope, checked and unchecked work, exact environment constraints, verification commands, artifact details, external blockers, and how to resume. Keep them updated after every substantial change.
+
 ## Authorization and safety
 
 Use this application only for Android applications and content that you are contractually authorized to inspect, automate, and migrate. STEPWISE does not bypass authentication, defeat TLS pinning, root devices, patch APKs, circumvent subscriptions, guess unavailable content, call third-party AI services, or write directly to production imports. Live actions are intentionally adapter-bound and disabled when the normal authorized route is unavailable.

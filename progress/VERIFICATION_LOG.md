@@ -29,6 +29,18 @@ Use append-only dated entries for material verification. Update the current base
 - With that environment variable removed, the packaged executable remained alive after eight seconds.
 - The exact smoke-test process was terminated afterward; no STEPWISE/Electron process remained.
 
-## Pending verification
+## 2026-07-19 — Final icon and artifact re-verification
 
-- Re-run all checks, Windows packaging, icon warning inspection, and launch smoke after the placeholder-icon generator change.
+- `corepack pnpm format`: pass after adding the explicit `node:buffer` import required by ESLint.
+- `corepack pnpm check`: pass; 10 Vitest files and all 39 tests passed.
+- `corepack pnpm test:ui`: pass; the complete mock Gate Rail workflow passed in 11.0 seconds.
+- `corepack pnpm package:win`: pass; main, preload, and renderer production bundles built and the unpacked Windows app was emitted.
+- Electron Builder accepted the generated icon and did not report its default-icon fallback.
+- The icon was extracted from `STEPWISE QBank Extractor.exe` at 32×32 and visually inspected as the intended navy/teal/white STEPWISE mark.
+- Executable SHA-256: `CA32C60FE9FB9404A829A18A2712358FB742381B542F49FEC1C5D2713D26EFCA`.
+- With `ELECTRON_RUN_AS_NODE` removed, the final packaged executable remained alive after eight seconds; smoke PID `15016` was terminated afterward.
+
+## Pending external verification
+
+- Live ADB/Appium/emulator/JADX behavior requires an operator-authorized application, account/session, and target device.
+- Installer signing requires the operator's real signing identity.

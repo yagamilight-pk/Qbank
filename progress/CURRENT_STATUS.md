@@ -4,7 +4,7 @@ Last updated: 2026-07-19 (Asia/Karachi)
 
 ## Current phase
 
-Final hardening and packaging. Core implementation, mock workflow, secure IPC, adapters, validation, persistence, review/export, docs, tests, production build, unpacked Windows packaging, and packaged-app launch smoke are complete.
+Local implementation and verification are complete. Core implementation, mock workflow, secure IPC, adapters, validation, persistence, review/export, docs, tests, production build, unpacked Windows packaging, embedded icon verification, and packaged-app launch smoke all pass. Remaining work needs an operator-authorized live target or signing identity.
 
 ## Just completed
 
@@ -12,22 +12,22 @@ Final hardening and packaging. Core implementation, mock workflow, secure IPC, a
 - Converted mock AVD/ADB/application/Appium controls from decorative buttons into typed preload/IPC actions with logs and explicit install confirmation.
 - Extended the Playwright Gate Rail test to exercise mock AVD start and Appium session creation.
 - Added a dependency-free Windows packaging stage that strips inherited `ELECTRON_RUN_AS_NODE`, bundles runtime dependencies, creates ASAR integrity metadata, and emits `release/win-unpacked/STEPWISE QBank Extractor.exe`.
-- Added code that generates a STEPWISE-branded placeholder `.ico` during packaging.
+- Generated and embedded a STEPWISE-branded placeholder `.ico`; extracted and visually inspected the icon from the final executable.
+- Re-ran the full local verification sequence and the packaged-app eight-second smoke launch.
 
 ## Active task
 
-Run formatting/checks, package again, confirm Electron Builder uses the generated icon (no “default Electron icon” warning), and repeat the eight-second launch smoke test.
+No unblocked local implementation task remains. The next meaningful task is live adapter verification after the operator supplies an authorized APK/account session/device, or signed-installer production after a real signing identity is supplied.
 
-## Next commands
+## Resume commands
 
 ```powershell
-corepack pnpm format
 corepack pnpm check
 corepack pnpm test:ui
 corepack pnpm package:win
 ```
 
-Then launch `release/win-unpacked/STEPWISE QBank Extractor.exe` with `ELECTRON_RUN_AS_NODE` removed from the smoke-test environment and confirm it stays alive for eight seconds.
+Run these after any implementation change. For an artifact smoke check, launch `release/win-unpacked/STEPWISE QBank Extractor.exe` with `ELECTRON_RUN_AS_NODE` removed and confirm it stays alive for eight seconds.
 
 ## Current verification baseline
 
@@ -36,9 +36,11 @@ Then launch `release/win-unpacked/STEPWISE QBank Extractor.exe` with `ELECTRON_R
 - TypeScript: pass.
 - Vitest: 10 files, 39 tests passed.
 - Playwright: 1 complete mock workflow test passed.
-- Electron/Vite build: pass.
-- Windows unpacked package: pass before the new icon change.
-- Packaged launch: alive after eight seconds before the new icon change.
+- Electron/Vite production build: pass.
+- Windows unpacked package: pass with embedded STEPWISE icon.
+- Packaged icon: extracted from the executable at 32×32 and visually verified.
+- Packaged launch: alive after eight seconds; the exact smoke-test PID was then terminated.
+- Packaged executable SHA-256: `CA32C60FE9FB9404A829A18A2712358FB742381B542F49FEC1C5D2713D26EFCA`.
 
 ## Known external blockers
 
@@ -57,4 +59,4 @@ Then launch `release/win-unpacked/STEPWISE QBank Extractor.exe` with `ELECTRON_R
 
 ## Resume instructions
 
-Read `PROJECT_CHECKLIST.md`, this file, `progress/VERIFICATION_LOG.md`, `AGENTS.md`, `ARCHITECTURE.md`, and `SECURITY.md`. Continue with the active task above. Do not redo complete milestones unless a verification command fails.
+Read `PROJECT_CHECKLIST.md`, this file, `progress/VERIFICATION_LOG.md`, `AGENTS.md`, `ARCHITECTURE.md`, and `SECURITY.md`. Check whether the operator has supplied one of the external prerequisites above. Do not redo complete milestones unless code changed or a verification command fails.

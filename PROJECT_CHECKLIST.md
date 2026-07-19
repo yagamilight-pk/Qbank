@@ -103,7 +103,7 @@ The extraction priority is fixed: accessible local package/database → authenti
 - [x] Renderer/electron-vite production build succeeds.
 - [x] Windows unpacked packaging succeeds using a dependency-free staged, fully bundled app.
 - [x] Packaged executable remains alive in an eight-second smoke launch with normal Electron mode.
-- [ ] Verify newly generated STEPWISE placeholder icon in the final packaged artifact. **Current next action.**
+- [x] Generate a STEPWISE placeholder icon, embed it in the packaged executable, extract it from the final artifact, and visually verify it.
 - [ ] Produce/sign an installer with the operator's real signing identity. **External credential required; current deliverable is unpacked.**
 - [ ] Live installer/device smoke test in the authorized target environment. **External environment required.**
 

@@ -14,7 +14,7 @@
 ## Remaining / environment-bound
 
 - Verify live ADB/Appium/emulator/JADX adapters against an operator-authorized application.
-- Produce signed installer artifacts after the operator supplies a signing identity and icon assets.
+- Produce signed installer artifacts after the operator supplies a signing identity; the current generated placeholder icon is embedded and verified.
 - Add a production staging connector only after its target contract and authorization are supplied; the current adapter is intentionally fixture-only.
 
 ## Known limitations
