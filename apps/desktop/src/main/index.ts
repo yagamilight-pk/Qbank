@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, ipcMain, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron';
 import { z } from 'zod';
 import {
   bulkActionInputSchema,
@@ -85,6 +85,43 @@ function registerIpc(): void {
       .extend({ includeStagingPackage: z.boolean().default(false) })
       .parse(input);
     return getService().exportProject(parsed.projectId, parsed.includeStagingPackage);
+  });
+  ipcMain.handle('stepwise:local:select-folder', async (_event, input: unknown) => {
+    const { projectId } = projectIdInputSchema.parse(input);
+    const selected = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] });
+    if (selected.canceled || selected.filePaths[0] === undefined)
+      throw new Error('No local package folder was selected.');
+    return getService().selectLocalFolder(projectId, selected.filePaths[0]);
+  });
+  ipcMain.handle('stepwise:local:probe', (_event, input: unknown) => {
+    const { projectId } = projectIdInputSchema.parse(input);
+    return getService().probeLocalPackage(projectId);
+  });
+  ipcMain.handle('stepwise:local:approve-mapping', (_event, input: unknown) => {
+    const parsed = projectIdInputSchema
+      .extend({ candidateId: z.string().min(1), decisions: z.array(z.object({ decision: z.string().min(1), resolvedBy: z.string().min(1) })).default([]) })
+      .parse(input);
+    return getService().approveLocalMapping(parsed.projectId, parsed.candidateId, parsed.decisions);
+  });
+  ipcMain.handle('stepwise:local:one-question', (_event, input: unknown) => {
+    const { projectId } = projectIdInputSchema.parse(input);
+    return getService().runLocalOneQuestion(projectId);
+  });
+  ipcMain.handle('stepwise:local:approve-one-question', (_event, input: unknown) => {
+    const { projectId } = projectIdInputSchema.parse(input);
+    return getService().approveLocalOneQuestion(projectId);
+  });
+  ipcMain.handle('stepwise:local:pilot', (_event, input: unknown) => {
+    const { projectId } = projectIdInputSchema.parse(input);
+    return getService().runLocalPilot(projectId);
+  });
+  ipcMain.handle('stepwise:local:export', (_event, input: unknown) => {
+    const { projectId } = projectIdInputSchema.parse(input);
+    return getService().runLocalExport(projectId);
+  });
+  ipcMain.handle('stepwise:local:snapshot', (_event, input: unknown) => {
+    const { projectId } = projectIdInputSchema.parse(input);
+    return getService().localPackageSnapshot(projectId);
   });
   ipcMain.handle('stepwise:runtime:action', (_event, input: unknown) => {
     return getService().runtimeAction(runtimeActionInputSchema.parse(input));

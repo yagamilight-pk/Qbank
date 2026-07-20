@@ -10,6 +10,13 @@ import type {
   RuntimeControlResult,
   RuntimeTarget,
 } from '@stepwise/schemas';
+import type {
+  LocalExportResult,
+  LocalMappingProfile,
+  LocalPilotResult,
+  LocalProbeReport,
+  MappingCandidate,
+} from '@stepwise/extraction-local';
 
 export type CaptureResult = {
   record: NormalizedQuestion;
@@ -31,6 +38,24 @@ export type ReconnaissanceResult = {
 
 export type SelectorSaveResult = { version: string; selectorCount: number };
 export type ExportResponse = { files: string[]; stagingPackage: string | null };
+export type LocalFolderSelection = {
+  sourceRoot: string;
+  androidStagesRequired: false;
+};
+export type LocalMappingApproval = {
+  profile: LocalMappingProfile;
+  unresolvedDecisions: string[];
+};
+export type LocalPackageSnapshot = {
+  sourceRoot: string | null;
+  probe: LocalProbeReport | null;
+  mappingCandidates: MappingCandidate[];
+  mappingProfile: LocalMappingProfile | null;
+  oneQuestion: NormalizedQuestion | null;
+  pilot: LocalPilotResult | null;
+  exportResult: LocalExportResult | null;
+  androidStagesRequired: false;
+};
 
 export type StepwiseApi = {
   bootstrap(): Promise<AppSnapshot>;
@@ -61,6 +86,18 @@ export type StepwiseApi = {
     note: string,
   ): Promise<NormalizedQuestion>;
   exportProject(projectId: string, includeStagingPackage: boolean): Promise<ExportResponse>;
+  selectLocalFolder(projectId: string): Promise<LocalFolderSelection>;
+  probeLocalPackage(projectId: string): Promise<LocalProbeReport>;
+  approveLocalMapping(
+    projectId: string,
+    candidateId: string,
+    decisions?: { decision: string; resolvedBy: string }[],
+  ): Promise<LocalMappingApproval>;
+  runLocalOneQuestion(projectId: string): Promise<CaptureResult>;
+  approveLocalOneQuestion(projectId: string): Promise<CaptureResult>;
+  runLocalPilot(projectId: string): Promise<LocalPilotResult>;
+  runLocalExport(projectId: string): Promise<LocalExportResult>;
+  localPackageSnapshot(projectId: string): Promise<LocalPackageSnapshot>;
   runtimeAction(
     projectId: string,
     target: RuntimeTarget,

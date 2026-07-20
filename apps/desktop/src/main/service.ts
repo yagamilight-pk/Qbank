@@ -11,6 +11,17 @@ import {
 import { LiveDiagnosticAdapter, MockDiagnosticAdapter } from '@stepwise/diagnostics';
 import { recommendExtractionMethod, type MethodAvailability } from '@stepwise/domain';
 import {
+  approveMappingCandidate,
+  probeLocalPackage,
+  runLocalExport,
+  runLocalOneQuestion,
+  runLocalPilot,
+  type LocalMappingProfile,
+  type LocalPilotResult,
+  type LocalProbeReport,
+  type MappingCandidate,
+} from '@stepwise/extraction-local';
+import {
   CAPTURE_STAGES,
   MockExtractionEngine,
   OneQuestionCaptureMachine,
@@ -48,6 +59,9 @@ import { SafeStorageSecretStore } from './secret-store';
 import type {
   CaptureResult,
   ExportResponse,
+  LocalFolderSelection,
+  LocalMappingApproval,
+  LocalPackageSnapshot,
   ReconnaissanceResult,
   SelectorSaveResult,
 } from '../shared/api';
@@ -58,6 +72,15 @@ const syntheticPng = Buffer.from(
 );
 
 type BulkLoop = { stopRequested: boolean; paused: boolean; running: boolean };
+type LocalState = {
+  sourceRoot: string | null;
+  probe: LocalProbeReport | null;
+  mappingCandidates: MappingCandidate[];
+  mappingProfile: LocalMappingProfile | null;
+  oneQuestion: NormalizedQuestion | null;
+  pilot: LocalPilotResult | null;
+  exportResult: Awaited<ReturnType<typeof runLocalExport>> | null;
+};
 
 const initialBulk = (): BulkSnapshot => ({
   status: 'locked',
@@ -90,6 +113,7 @@ export class StepwiseService {
   readonly #failures = new Map<string, FailureExportRecord[]>();
   readonly #logs: LogEntry[] = [];
   readonly #runtime = new Map<string, RuntimeControlResult>();
+  readonly #local = new Map<string, LocalState>();
   readonly #ownership = new PartitionOwnership();
   #activeProjectId: string | null = null;
 
@@ -184,6 +208,33 @@ export class StepwiseService {
       this.#bulkSnapshots.set(projectId, (await checkpoint.load()) ?? initialBulk());
     }
     if (!this.#failures.has(projectId)) this.#failures.set(projectId, []);
+    if (!this.#local.has(projectId)) {
+      const saved = await this.#store.getWorkflowState<LocalState>(projectId, 'local-package');
+      this.#local.set(
+        projectId,
+        saved ?? {
+          sourceRoot: null,
+          probe: null,
+          mappingCandidates: [],
+          mappingProfile: null,
+          oneQuestion: null,
+          pilot: null,
+          exportResult: null,
+        },
+      );
+    }
+  }
+
+  async #localState(projectId: string): Promise<LocalState> {
+    await this.#ensureProjectLoaded(projectId);
+    const state = this.#local.get(projectId);
+    if (state === undefined) throw new Error('Local package state is unavailable.');
+    return state;
+  }
+
+  async #saveLocalState(projectId: string, state: LocalState): Promise<void> {
+    this.#local.set(projectId, state);
+    await this.#store.saveWorkflowState(projectId, 'local-package', state);
   }
 
   async snapshot(): Promise<AppSnapshot> {
@@ -253,6 +304,245 @@ export class StepwiseService {
       projectId,
     );
     return results;
+  }
+
+  async selectLocalFolder(
+    projectId: string,
+    sourceRoot: string,
+  ): Promise<LocalFolderSelection> {
+    await this.#requireProject(projectId);
+    const state = await this.#localState(projectId);
+    const next: LocalState = {
+      ...state,
+      sourceRoot,
+      probe: null,
+      mappingCandidates: [],
+      mappingProfile: null,
+      oneQuestion: null,
+      pilot: null,
+      exportResult: null,
+    };
+    await this.#saveLocalState(projectId, next);
+    await this.#store.update(projectId, (project) => ({
+      ...project,
+      validationConfiguration: {
+        ...project.validationConfiguration,
+        localPackageSelected: true,
+        androidStagesRequired: false,
+      },
+    }));
+    await this.#store.appendAudit(projectId, 'local-package.selected', {
+      sourceRoot,
+      sourceReadOnly: true,
+      androidStagesRequired: false,
+    });
+    this.#log(
+      'info',
+      'local-package',
+      'Selected an authorized read-only local package; Android and Appium stages are not required for this route.',
+      projectId,
+    );
+    return { sourceRoot, androidStagesRequired: false };
+  }
+
+  async probeLocalPackage(projectId: string): Promise<LocalProbeReport> {
+    await this.#requireProject(projectId);
+    const state = await this.#localState(projectId);
+    if (state.sourceRoot === null) throw new Error('Select a local package folder first.');
+    const report = await probeLocalPackage(
+      state.sourceRoot,
+      this.#store.projectPath(projectId, 'reports', 'local-probe'),
+    );
+    const next = { ...state, probe: report, mappingCandidates: report.mappingCandidates };
+    await this.#saveLocalState(projectId, next);
+    await this.#store.appendAudit(projectId, 'local-package.probed', {
+      totals: report.totals,
+      databasePaths: report.databases.map((database) => database.relativePath),
+      mappingCandidateIds: report.mappingCandidates.map((candidate) => candidate.id),
+      contentSampled: false,
+    });
+    this.#log(
+      report.mappingCandidates.length > 0 ? 'info' : 'warn',
+      'local-package',
+      `Local probe found ${report.totals.sqlite} SQLite database(s), ${report.totals.media} media file(s), and ${report.mappingCandidates.length} mapping candidate(s).`,
+      projectId,
+    );
+    return report;
+  }
+
+  async approveLocalMapping(
+    projectId: string,
+    candidateId: string,
+    decisions: { decision: string; resolvedBy: string }[] = [],
+  ): Promise<LocalMappingApproval> {
+    const project = await this.#requireProject(projectId);
+    const state = await this.#localState(projectId);
+    if (state.sourceRoot === null || state.probe === null)
+      throw new Error('Probe the selected local package before approving a mapping.');
+    const candidate = state.mappingCandidates.find((entry) => entry.id === candidateId);
+    if (candidate === undefined) throw new Error('The mapping candidate was not found.');
+    const profile = approveMappingCandidate({
+      sourceRoot: state.sourceRoot,
+      candidate,
+      provider: project.providerName,
+      bank: project.bankName,
+      approvedBy: 'desktop-operator',
+      ambiguityDecisions: decisions,
+    });
+    const mappingPath = await this.#store.writeEvidence(
+      projectId,
+      `local/mapping-profile-${profile.version}.json`,
+      `${JSON.stringify(profile, null, 2)}\n`,
+    );
+    await this.#saveLocalState(projectId, {
+      ...state,
+      mappingProfile: profile,
+      oneQuestion: null,
+      pilot: null,
+      exportResult: null,
+    });
+    await this.#store.appendAudit(projectId, 'local-package.mapping-approved', {
+      profileId: profile.profileId,
+      version: profile.version,
+      candidateId,
+      mappingPath,
+      unresolvedDecisionCount: profile.unresolvedDecisions.length,
+    });
+    this.#log(
+      profile.unresolvedDecisions.length === 0 ? 'info' : 'warn',
+      'local-package',
+      `Saved mapping profile ${profile.version}; ${profile.unresolvedDecisions.length} decision(s) remain unresolved.`,
+      projectId,
+    );
+    return { profile, unresolvedDecisions: profile.unresolvedDecisions };
+  }
+
+  async runLocalOneQuestion(projectId: string): Promise<CaptureResult> {
+    const state = await this.#localState(projectId);
+    if (state.mappingProfile === null)
+      throw new Error('Approve an unambiguous local mapping before the one-question test.');
+    await this.#store.update(projectId, (project) => ({
+      ...project,
+      oneQuestionStatus: 'running',
+    }));
+    const result = await runLocalOneQuestion(
+      state.mappingProfile,
+      this.#store.projectPath(projectId, 'local', 'one-question'),
+    );
+    await this.#saveLocalState(projectId, { ...state, oneQuestion: result.record });
+    await this.#store.update(projectId, (project) => ({
+      ...project,
+      oneQuestionStatus: 'needs-review',
+    }));
+    await this.#store.appendAudit(projectId, 'local-package.one-question-completed', {
+      questionId: result.record.source.questionId,
+      validationStatus: result.record.validation.status,
+      reviewPath: result.path,
+    });
+    this.#log(
+      'info',
+      'local-package',
+      'Completed the local one-question test; explicit source comparison approval is required.',
+      projectId,
+    );
+    return {
+      record: result.record,
+      stage: 'awaiting-operator',
+      evidencePaths: result.record.provenance.evidencePaths,
+    };
+  }
+
+  async approveLocalOneQuestion(projectId: string): Promise<CaptureResult> {
+    const state = await this.#localState(projectId);
+    if (state.oneQuestion === null)
+      throw new Error('Run the local one-question test before approving it.');
+    await this.#store.update(projectId, (project) => ({
+      ...project,
+      selectedMethod: 'local',
+      selectedMethodApprovedAt: new Date().toISOString(),
+      selectorProfileVersion: state.mappingProfile?.version ?? null,
+      oneQuestionStatus: 'passed',
+      pilotStatus: 'ready',
+      bulkStatus: 'locked',
+    }));
+    await this.#store.appendAudit(projectId, 'local-package.one-question-approved', {
+      questionId: state.oneQuestion.source.questionId,
+      mappingProfileId: state.mappingProfile?.profileId ?? null,
+    });
+    this.#log(
+      'info',
+      'local-package',
+      'The operator approved the local one-question source comparison.',
+      projectId,
+    );
+    return {
+      record: state.oneQuestion,
+      stage: 'approved',
+      evidencePaths: state.oneQuestion.provenance.evidencePaths,
+    };
+  }
+
+  async runLocalPilot(projectId: string): Promise<LocalPilotResult> {
+    const project = await this.#requireProject(projectId);
+    const state = await this.#localState(projectId);
+    if (project.oneQuestionStatus !== 'passed')
+      throw new Error('Approve the local one-question source comparison before the pilot.');
+    if (state.mappingProfile === null) throw new Error('The approved local mapping is missing.');
+    await this.#store.update(projectId, (current) => ({ ...current, pilotStatus: 'running' }));
+    const pilot = await runLocalPilot(
+      state.mappingProfile,
+      this.#store.projectPath(projectId, 'local', 'pilot'),
+    );
+    await this.#saveLocalState(projectId, { ...state, pilot });
+    this.#pilotMetrics.set(projectId, pilot.metrics);
+    await this.#store.update(projectId, (current) => ({
+      ...current,
+      pilotStatus: pilot.metrics.accepted ? 'passed' : 'failed',
+      bulkStatus: pilot.metrics.accepted ? 'ready' : 'locked',
+    }));
+    await this.#store.appendAudit(projectId, 'local-package.pilot-completed', pilot.metrics);
+    this.#log(
+      pilot.metrics.accepted ? 'info' : 'warn',
+      'local-package',
+      `Local pilot attempted ${pilot.metrics.attempted} records; gate ${pilot.metrics.accepted ? 'passed' : 'failed'}.`,
+      projectId,
+    );
+    return pilot;
+  }
+
+  async runLocalExport(projectId: string): Promise<Awaited<ReturnType<typeof runLocalExport>>> {
+    const project = await this.#requireProject(projectId);
+    const state = await this.#localState(projectId);
+    if (project.bulkStatus !== 'ready' || state.pilot?.metrics.accepted !== true)
+      throw new Error('Local bulk export remains locked until the pilot gate passes.');
+    if (state.mappingProfile === null) throw new Error('The approved local mapping is missing.');
+    await this.#store.update(projectId, (current) => ({ ...current, bulkStatus: 'running' }));
+    const result = await runLocalExport({
+      profile: state.mappingProfile,
+      outputDirectory: this.#store.projectPath(projectId, 'local', 'export'),
+      pilotMetricsPath: state.pilot.metricsPath,
+    });
+    await this.#saveLocalState(projectId, { ...state, exportResult: result });
+    await this.#store.update(projectId, (current) => ({ ...current, bulkStatus: 'completed' }));
+    await this.#store.appendAudit(projectId, 'local-package.export-completed', {
+      files: result.files,
+      accepted: result.accepted,
+      needsReview: result.needsReview,
+      failed: result.failed,
+      resumed: result.resumed,
+    });
+    this.#log(
+      'info',
+      'local-package',
+      `Local export completed with ${result.accepted} valid, ${result.needsReview} review, and ${result.failed} failed record(s).`,
+      projectId,
+    );
+    return result;
+  }
+
+  async localPackageSnapshot(projectId: string): Promise<LocalPackageSnapshot> {
+    const state = await this.#localState(projectId);
+    return { ...structuredClone(state), androidStagesRequired: false };
   }
 
   async runReconnaissance(projectId: string): Promise<ReconnaissanceResult> {

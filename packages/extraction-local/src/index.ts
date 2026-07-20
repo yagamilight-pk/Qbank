@@ -10,6 +10,13 @@ import {
 import { normalizedQuestionSchema, type NormalizedQuestion } from '@stepwise/schemas';
 import { validateQuestion } from '@stepwise/validation';
 
+export * from './mapping';
+export * from './media';
+export * from './pipeline';
+export * from './scanner';
+export * from './sqlite';
+export * from './types';
+
 export class LocalJsonlAdapter implements ExtractionAdapter {
   readonly method = 'local' as const;
   readonly #path: string;

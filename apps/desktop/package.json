@@ -20,6 +20,7 @@
     "@stepwise/domain": "workspace:*",
     "@stepwise/emulator": "workspace:*",
     "@stepwise/extraction-core": "workspace:*",
+    "@stepwise/extraction-local": "workspace:*",
     "@stepwise/import-export": "workspace:*",
     "@stepwise/jadx": "workspace:*",
     "@stepwise/network-observation": "workspace:*",

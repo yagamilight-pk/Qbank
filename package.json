@@ -18,6 +18,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:ui": "playwright test",
+    "local:probe": "tsx packages/extraction-local/src/cli.ts probe",
+    "local:pilot": "tsx packages/extraction-local/src/cli.ts pilot",
+    "local:export": "tsx packages/extraction-local/src/cli.ts export",
     "check": "corepack pnpm format:check && corepack pnpm lint && corepack pnpm typecheck && corepack pnpm test",
     "clean": "node scripts/clean.mjs"
   },

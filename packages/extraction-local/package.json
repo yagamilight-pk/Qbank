@@ -6,8 +6,10 @@
   "exports": "./src/index.ts",
   "types": "./src/index.ts",
   "dependencies": {
+    "@stepwise/checkpointing": "workspace:*",
     "@stepwise/domain": "workspace:*",
     "@stepwise/extraction-core": "workspace:*",
+    "@stepwise/reporting": "workspace:*",
     "@stepwise/schemas": "workspace:*",
     "@stepwise/validation": "workspace:*"
   }

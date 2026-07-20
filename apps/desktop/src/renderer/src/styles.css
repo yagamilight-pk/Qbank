@@ -2479,6 +2479,122 @@ td code {
   font-size: 11px;
 }
 
+.local-package-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 18px;
+  border-left: 4px solid var(--teal, #0b8f87);
+}
+
+.local-package-banner h2 {
+  margin: 6px 0;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+.local-step-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.local-step {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.local-step h2,
+.local-schema-panel h2 {
+  margin: 0;
+  font-size: 19px;
+}
+
+.local-step p,
+.muted-copy {
+  margin: 0;
+  color: #607681;
+  line-height: 1.6;
+}
+
+.local-stats {
+  display: grid;
+  grid-template-columns: repeat(3, auto 1fr);
+  gap: 4px 8px;
+  align-items: baseline;
+}
+
+.local-stats strong {
+  color: #123344;
+  font-size: 20px;
+}
+
+.local-stats span {
+  color: #71858f;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.local-candidates {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+
+.local-candidate {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 0;
+  border-top: 1px solid #dfe7ea;
+}
+
+.local-candidate div {
+  min-width: 0;
+}
+
+.local-candidate span {
+  display: block;
+  margin-top: 3px;
+  color: #71858f;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.local-schema-panel {
+  display: grid;
+  gap: 12px;
+}
+
+.data-table-wrap {
+  overflow-x: auto;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.data-table th,
+.data-table td {
+  padding: 10px;
+  border-bottom: 1px solid #dfe7ea;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.success-copy {
+  color: #147464 !important;
+  font-weight: 600;
+}
+
 @media (max-width: 1250px) {
   .content-inner {
     padding-inline: 28px;
@@ -2488,6 +2604,9 @@ td code {
   }
   .diagnostic-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .local-step-grid {
+    grid-template-columns: 1fr;
   }
 }
 

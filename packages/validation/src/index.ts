@@ -164,6 +164,8 @@ export type ValidationContext = {
   methodChangeReason?: string | null;
   screenSource?: string | null;
   evidenceReference?: string | null;
+  requireOptions?: boolean;
+  requireCorrectAnswer?: boolean;
 };
 
 export type ValidationResult = {
@@ -228,7 +230,9 @@ export function validateQuestion(
       evidence,
     );
   }
-  if (question.options.length < 2) {
+  const requireOptions = context.requireOptions ?? true;
+  const requireCorrectAnswer = context.requireCorrectAnswer ?? requireOptions;
+  if (requireOptions && question.options.length < 2) {
     addError(
       'OPTIONS_TOO_FEW',
       'error',
@@ -238,7 +242,7 @@ export function validateQuestion(
       evidence,
     );
   }
-  if (question.options.some((option) => option.textPlain.length === 0)) {
+  if (requireOptions && question.options.some((option) => option.textPlain.length === 0)) {
     addError(
       'OPTION_TEXT_EMPTY',
       'error',
@@ -249,7 +253,7 @@ export function validateQuestion(
     );
   }
   const labels = question.options.map((option) => option.label.toLocaleUpperCase('en-US'));
-  if (new Set(labels).size !== labels.length) {
+  if (requireOptions && new Set(labels).size !== labels.length) {
     addError(
       'OPTION_LABEL_DUPLICATE',
       'error',
@@ -260,7 +264,11 @@ export function validateQuestion(
     );
   }
   const correctCount = question.options.filter((option) => option.isCorrect).length;
-  if (question.questionType === 'single-best-answer' && correctCount !== 1) {
+  if (
+    requireCorrectAnswer &&
+    question.questionType === 'single-best-answer' &&
+    correctCount !== 1
+  ) {
     addError(
       'CORRECT_ANSWER_COUNT',
       'error',
@@ -270,7 +278,11 @@ export function validateQuestion(
       evidence,
     );
   }
-  if (question.questionType === 'multiple-response' && correctCount < 1) {
+  if (
+    requireCorrectAnswer &&
+    question.questionType === 'multiple-response' &&
+    correctCount < 1
+  ) {
     addError(
       'MULTIPLE_RESPONSE_CORRECT_REQUIRED',
       'error',
@@ -280,7 +292,7 @@ export function validateQuestion(
       evidence,
     );
   }
-  if (![4, 5, 6].includes(question.options.length)) {
+  if (requireOptions && ![4, 5, 6].includes(question.options.length)) {
     addWarning(
       'OPTION_COUNT_UNEXPECTED',
       'warning',

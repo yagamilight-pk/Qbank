@@ -210,12 +210,18 @@ importers:
 
   packages/extraction-local:
     dependencies:
+      '@stepwise/checkpointing':
+        specifier: workspace:*
+        version: link:../checkpointing
       '@stepwise/domain':
         specifier: workspace:*
         version: link:../domain
       '@stepwise/extraction-core':
         specifier: workspace:*
         version: link:../extraction-core
+      '@stepwise/reporting':
+        specifier: workspace:*
+        version: link:../reporting
       '@stepwise/schemas':
         specifier: workspace:*
         version: link:../schemas
