@@ -19,7 +19,9 @@ The standalone offline Local Package implementation is complete, tested, package
 - Removed 16,615 accidentally tracked pnpm-cache files from Git while preserving the local cache.
 - Added a second Playwright workflow for the Local Package route and repaired Windows test-server teardown.
 - Built a fresh assisted NSIS installer and unpacked application signed with the non-exportable self-signed `STEPWISE Development` certificate.
-- Verified installer/application signer thumbprints, exported only the public certificate, and passed silent install → eight-second launch → silent uninstall cleanup.
+- Fixed the installed-app `ERR_MODULE_NOT_FOUND` startup defect by bundling `zod`, `@stepwise/extraction-local`, and `@stepwise/reporting` into the main process.
+- Added a packaging guard that rejects non-Electron/non-Node runtime imports and a reusable installed-app smoke that requires the real STEPWISE window while rejecting startup error dialogs/output.
+- Verified installer/application signer thumbprints, exported only the public certificate, and passed silent install → real application window → silent uninstall cleanup.
 
 ## Active task
 
@@ -51,10 +53,10 @@ Do not run `local:pilot`, `local:export`, or the real UI bulk action until the o
 - Vitest: 11 files, 46 tests passed.
 - Playwright: 2 complete UI workflows passed (original mock Gate Rail plus Local Package).
 - Electron/Vite production build, Windows NSIS installer, and unpacked packaging: pass.
-- Signed installer smoke: install exit 0; installed app alive after eight seconds; uninstall exit 0; temporary installation removed.
+- Signed installer smoke: install exit 0; expected STEPWISE window appeared after 12 seconds; no error dialog or startup exception; uninstall exit 0; temporary installation removed.
 - Installer: `D:\Qbank\release\STEPWISE-QBank-Extractor-Setup-0.1.0-x64.exe`.
-- Installer size: 99,902,968 bytes.
-- Installer SHA-256: `ED771C9FD9A452596A0F225B0782996705633C67712BD32E5568802EABC5FFE5`.
+- Installer size: 99,941,552 bytes.
+- Installer SHA-256: `4FB83228A1B98177591F5A85FF58B8E55C793EC641D256CBFD0AA6BA05363D94`.
 - Executable: `D:\Qbank\release\win-unpacked\STEPWISE QBank Extractor.exe`.
 - Executable size: 225,723,000 bytes.
 - Executable SHA-256: `98C44F5C277195A582F69580C5FC8172141E38A41AB140E6E675C7DF04AEFB34`.

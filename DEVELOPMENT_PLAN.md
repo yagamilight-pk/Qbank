@@ -13,6 +13,7 @@
 - Implemented the first-class offline local-package route: signature scanning, metadata-only SQLite probing, explicit editable mapping approval, inline and relational option/explanation/media mappings, one-question approval, exactly-50 pilot, checkpointed pause/resume/stop export, and review-queue integration.
 - Added a complete button-only Local Package UI, persisted mapping/approval state, Android-stage bypass screens, recovery CLI defaults, read-only/mutation tests, torn-stream recovery, and a second Playwright end-to-end workflow.
 - Created and smoke-tested an assisted NSIS installer signed with the non-exportable self-signed `STEPWISE Development` certificate; the public certificate is emitted separately for explicit trust on test machines.
+- Corrected the installed main-process dependency bundle, added a packaging-time unresolved-import guard, and replaced the process-liveness smoke with an installed-window/error-detection regression test.
 
 ## Remaining / environment-bound
 

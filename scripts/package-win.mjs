@@ -1,7 +1,8 @@
 /* global process, console */
 
 import { Buffer } from 'node:buffer';
-import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { builtinModules } from 'node:module';
 import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 
@@ -15,6 +16,30 @@ const certificateSha1 = process.env.STEPWISE_WINDOWS_CERTIFICATE_SHA1?.trim().to
 
 if (certificateSha1 !== undefined && !/^[A-F0-9]{40}$/u.test(certificateSha1)) {
   throw new Error('STEPWISE_WINDOWS_CERTIFICATE_SHA1 must be a 40-character SHA-1 thumbprint.');
+}
+
+async function assertStandaloneBundle(path) {
+  const source = await readFile(path, 'utf8');
+  const importSpecifiers = [
+    ...source.matchAll(/^\s*import(?:[^'";]*?\sfrom\s*)?['"]([^'"]+)['"]/gmu),
+    ...source.matchAll(/\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/gu),
+  ].map((match) => match[1]);
+  const builtins = new Set([
+    ...builtinModules,
+    ...builtinModules.map((name) => `node:${name}`),
+  ]);
+  const unexpected = importSpecifiers.filter(
+    (specifier) =>
+      specifier !== undefined &&
+      !specifier.startsWith('.') &&
+      specifier !== 'electron' &&
+      !builtins.has(specifier),
+  );
+  if (unexpected.length > 0) {
+    throw new Error(
+      `Standalone bundle contains unpackaged runtime imports: ${[...new Set(unexpected)].join(', ')}`,
+    );
+  }
 }
 
 function segmentDistance(x, y, x1, y1, x2, y2) {
@@ -118,6 +143,8 @@ await rm(stagingRoot, { recursive: true, force: true });
 await rm(outputRoot, { recursive: true, force: true });
 await rm(outputTempRoot, { recursive: true, force: true });
 await rm(installerPath, { force: true });
+await assertStandaloneBundle(join(rendererOutput, 'main', 'index.js'));
+await assertStandaloneBundle(join(rendererOutput, 'preload', 'index.mjs'));
 await mkdir(stagingRoot, { recursive: true });
 await mkdir(join(stagingRoot, 'build'), { recursive: true });
 await cp(rendererOutput, join(stagingRoot, 'out'), { recursive: true });

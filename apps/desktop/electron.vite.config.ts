@@ -10,11 +10,13 @@ const workspacePackages = [
   '@stepwise/domain',
   '@stepwise/emulator',
   '@stepwise/extraction-core',
+  '@stepwise/extraction-local',
   '@stepwise/import-export',
   '@stepwise/jadx',
   '@stepwise/network-observation',
   '@stepwise/process-runner',
   '@stepwise/project-store',
+  '@stepwise/reporting',
   '@stepwise/schemas',
   '@stepwise/test-fixtures',
   '@stepwise/validation',
@@ -22,7 +24,7 @@ const workspacePackages = [
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin({ exclude: [...workspacePackages, 'pino'] })],
+    plugins: [externalizeDepsPlugin({ exclude: [...workspacePackages, 'pino', 'zod'] })],
     build: {
       rollupOptions: {
         input: resolve('src/main/index.ts'),

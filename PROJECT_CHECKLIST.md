@@ -118,10 +118,10 @@ The extraction priority is fixed: accessible local package/database → authenti
 - [x] Local tests cover source immutability, signatures, explicit/invalid mappings, inline and relational fields, ambiguous media, exactly-50 gating, torn-tail resume, and mid-stream corruption refusal.
 - [x] Formatting, ESLint, strict typecheck, and Vitest all pass.
 - [x] Renderer/electron-vite production build succeeds.
-- [x] Windows unpacked packaging succeeds using a dependency-free staged, fully bundled app.
-- [x] Packaged executable remains alive in an eight-second smoke launch with normal Electron mode.
+- [x] Windows unpacked packaging succeeds using a dependency-free staged, fully bundled app; a static import guard rejects unresolved runtime packages.
+- [x] Installed app smoke requires the real STEPWISE window and rejects JavaScript/error dialogs, module-not-found output, and premature exit.
 - [x] Generate a STEPWISE placeholder icon, embed it in the packaged executable, extract it from the final artifact, and visually verify it.
-- [x] Produce a self-signed development NSIS installer, verify its signer/thumbprint, install it silently, launch the installed app for eight seconds, uninstall it, and remove the temporary installation.
+- [x] Produce a self-signed development NSIS installer, verify its signer/thumbprint, install it silently, verify the expected app window, uninstall it, and remove the temporary installation.
 - [ ] Replace the development signature with a publicly trusted CA-issued identity for external distribution. **External credential required.**
 - [ ] Live installer/device smoke test in the authorized target environment. **External environment required.**
 

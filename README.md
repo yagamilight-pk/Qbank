@@ -63,6 +63,7 @@ corepack pnpm build           # Electron main/preload/renderer build
 corepack pnpm package:win     # Windows NSIS installer plus unpacked package
 corepack pnpm test            # Vitest unit/integration suite
 corepack pnpm test:ui         # Playwright renderer workflow test
+corepack pnpm test:installer  # Installed window/error/uninstall smoke test
 corepack pnpm lint
 corepack pnpm typecheck
 corepack pnpm format:check

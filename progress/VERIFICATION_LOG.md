@@ -72,3 +72,18 @@ Use append-only dated entries for material verification. Update the current base
 - Exported only the public certificate to `D:\Qbank\release\STEPWISE-Development-Code-Signing.cer` (SHA-256 `455811A4765D1FD44E90979A5EB5EF8748ACA03A23DCBD82CC929623A77A0FCF`); no private key file exists.
 - Installer smoke: silent install exit 0 → installed application alive after eight seconds → silent uninstall exit 0 → temporary `C:\tmp` installation removed.
 - No real iMD probe, pilot, or bulk export was run during packaging or installer verification.
+
+## 2026-07-21 — Installed-app dependency regression and corrected installer
+
+- The previous installed-app smoke was insufficient: it only checked that an Electron process remained alive, so the main-process JavaScript error dialog produced by missing `zod` was incorrectly treated as success.
+- Root cause: the dependency-free staging design requires every non-platform main-process dependency to be bundled, but `zod`, `@stepwise/extraction-local`, and `@stepwise/reporting` were absent from Electron Vite's main-process bundle exclusion list.
+- Added the three missing bundle entries and a packaging-time static import guard. The emitted main/preload entry points now import only `electron` and Node built-ins at runtime.
+- Added `corepack pnpm test:installer`, which installs into a unique OS temporary folder, launches with normal Electron mode, requires the `STEPWISE QBank Extractor` window, rejects error/JavaScript window titles and startup-exception output, terminates only processes under that install root, and silently uninstalls.
+- `corepack pnpm check`: pass; 11 Vitest files and all 46 tests passed.
+- `corepack pnpm build`: pass; main bundle increased to 617.39 kB because the required runtime packages are now embedded.
+- Signed `corepack pnpm package:win`: pass with certificate thumbprint `98DFB2ADDD37A8C0F23CF3E802E7DB58535973FF`.
+- `corepack pnpm test:installer`: pass; expected application window appeared after 12 seconds, no startup error was detected, and uninstall cleanup completed.
+- Corrected installer: `D:\Qbank\release\STEPWISE-QBank-Extractor-Setup-0.1.0-x64.exe`, 99,941,552 bytes, SHA-256 `4FB83228A1B98177591F5A85FF58B8E55C793EC641D256CBFD0AA6BA05363D94`.
+- Unpacked executable: `D:\Qbank\release\win-unpacked\STEPWISE QBank Extractor.exe`, 225,723,000 bytes, SHA-256 `98C44F5C277195A582F69580C5FC8172141E38A41AB140E6E675C7DF04AEFB34`.
+- Both artifacts contain signer `CN=STEPWISE Development`, thumbprint `98DFB2ADDD37A8C0F23CF3E802E7DB58535973FF`; `UnknownError` remains expected because the self-signed root is not trusted.
+- No real iMD probe, pilot, or bulk export was run during this regression verification.
