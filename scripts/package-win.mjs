@@ -9,7 +9,13 @@ const root = resolve(import.meta.dirname, '..');
 const stagingRoot = join(root, 'release', 'packaging-app');
 const outputRoot = join(root, 'release', 'win-unpacked');
 const outputTempRoot = join(root, 'release', 'win-unpacked.tmp');
+const installerPath = join(root, 'release', 'STEPWISE-QBank-Extractor-Setup-0.1.0-x64.exe');
 const rendererOutput = join(root, 'apps', 'desktop', 'out');
+const certificateSha1 = process.env.STEPWISE_WINDOWS_CERTIFICATE_SHA1?.trim().toUpperCase();
+
+if (certificateSha1 !== undefined && !/^[A-F0-9]{40}$/u.test(certificateSha1)) {
+  throw new Error('STEPWISE_WINDOWS_CERTIFICATE_SHA1 must be a 40-character SHA-1 thumbprint.');
+}
 
 function segmentDistance(x, y, x1, y1, x2, y2) {
   const dx = x2 - x1;
@@ -111,6 +117,7 @@ function createStepwiseIcon() {
 await rm(stagingRoot, { recursive: true, force: true });
 await rm(outputRoot, { recursive: true, force: true });
 await rm(outputTempRoot, { recursive: true, force: true });
+await rm(installerPath, { force: true });
 await mkdir(stagingRoot, { recursive: true });
 await mkdir(join(stagingRoot, 'build'), { recursive: true });
 await cp(rendererOutput, join(stagingRoot, 'out'), { recursive: true });
@@ -121,7 +128,7 @@ await writeFile(
     {
       name: 'stepwise-qbank-extractor',
       version: '0.1.0',
-      description: 'Authorized, auditable Android question-bank extraction console.',
+      description: 'Authorized, auditable offline question-bank extraction console.',
       author: 'STEPWISE',
       main: 'out/main/index.js',
       build: {
@@ -132,9 +139,23 @@ await writeFile(
         directories: { output: '..' },
         files: ['out/**/*', 'package.json'],
         win: {
-          target: ['dir'],
+          target: ['nsis'],
           icon: 'build/icon.ico',
-          artifactName: 'Stepwise-QBank-Extractor-${version}-${arch}.${ext}',
+          artifactName: 'STEPWISE-QBank-Extractor-Setup-${version}-${arch}.${ext}',
+          ...(certificateSha1 === undefined
+            ? {}
+            : {
+                signtoolOptions: {
+                  certificateSha1,
+                },
+              }),
+        },
+        nsis: {
+          oneClick: false,
+          allowToChangeInstallationDirectory: true,
+          createDesktopShortcut: true,
+          createStartMenuShortcut: true,
+          shortcutName: 'STEPWISE QBank Extractor',
         },
       },
     },
@@ -153,10 +174,11 @@ void _electronRunAsNode;
 const spawnCommand = process.platform === 'win32' ? `"${command}"` : command;
 // The command and arguments are generated locally and never include operator input.
 // shell is required only because Windows cannot directly spawn a .CMD shim.
-const child = spawn(spawnCommand, ['--win', 'dir', '--projectDir', stagingRoot], {
+const child = spawn(spawnCommand, ['--win', 'nsis', '--projectDir', stagingRoot], {
   cwd: root,
   env: {
     ...cleanEnvironment,
+    ...(certificateSha1 === undefined ? {} : { ELECTRON_BUILDER_OFFLINE: 'true' }),
     npm_config_user_agent: 'npm/10.9.3 node/22.0.0 win32 x64',
     npm_execpath: 'npm-cli.js',
   },

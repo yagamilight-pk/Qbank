@@ -10,6 +10,7 @@ import type {
   RuntimeControlResult,
   RuntimeTarget,
 } from '@stepwise/schemas';
+import type { LocalMappingDefinition } from '@stepwise/extraction-local';
 import type {
   CaptureResult,
   ExportResponse,
@@ -521,14 +522,25 @@ class BrowserMockApi implements StepwiseApi {
       mappingCandidates: [],
       mappingProfile: null,
       oneQuestion: null,
+      oneQuestionApprovedAt: null,
       pilot: null,
       exportResult: null,
+      bulk: bulkInitial(),
       androidStagesRequired: false,
     };
     const project = this.#projects.find((item) => item.id === this.#activeProjectId);
-    if (project) project.validationConfiguration = { ...project.validationConfiguration, localPackageSelected: true, androidStagesRequired: false };
-    this.#log('Authorized local package selected; Android stages are not required.', 'info', 'local-package');
-    return { sourceRoot: this.#local.sourceRoot, androidStagesRequired: false };
+    if (project)
+      project.validationConfiguration = {
+        ...project.validationConfiguration,
+        localPackageSelected: true,
+        androidStagesRequired: false,
+      };
+    this.#log(
+      'Authorized local package selected; Android stages are not required.',
+      'info',
+      'local-package',
+    );
+    return { sourceRoot: this.#local.sourceRoot!, androidStagesRequired: false };
   }
 
   async probeLocalPackage(_projectId: string) {
@@ -546,6 +558,26 @@ class BrowserMockApi implements StepwiseApi {
       correctAnswerColumn: null,
       taxonomyColumns: ['subject', 'topic'],
       bankIdColumn: 'bank_id',
+      proposedMapping: {
+        question: {
+          table: 'questions',
+          idColumn: 'question_id',
+          stemHtmlColumn: 'stem_html',
+          stemTextColumn: null,
+          explanationHtmlColumn: 'explanation_html',
+          explanationTextColumn: null,
+          mediaReferenceColumns: ['image_path'],
+          inlineOptionsColumn: null,
+          inlineCorrectAnswerColumn: null,
+          subjectColumn: 'subject',
+          systemColumn: null,
+          topicColumn: 'topic',
+          bankIdColumn: 'bank_id',
+        },
+        explanations: [],
+        media: [],
+        options: null,
+      },
       confidence: 0.98,
       ambiguityReasons: [],
       approvalRequired: true as const,
@@ -555,11 +587,21 @@ class BrowserMockApi implements StepwiseApi {
       generatedAt: now(),
       sourceRoot: this.#local?.sourceRoot ?? 'C:\\authorized\\offline-package',
       sourceReadOnly: true as const,
-      totals: { files: 3, sqlite: 1, archives: 0, json: 0, media: 2, checksums: 0, unsupportedStores: 0 },
+      totals: {
+        files: 3,
+        sqlite: 1,
+        archives: 0,
+        json: 0,
+        media: 2,
+        checksums: 0,
+        unsupportedStores: 0,
+      },
       files: [],
       databases: [],
       mappingCandidates: [candidate],
-      unresolvedDecisions: ['Select and explicitly approve one mapping candidate before the one-question test.'],
+      unresolvedDecisions: [
+        'Select and explicitly approve one mapping candidate before the one-question test.',
+      ],
       contentSampled: false as const,
     };
     this.#local = {
@@ -568,15 +610,25 @@ class BrowserMockApi implements StepwiseApi {
       mappingCandidates: [candidate],
       mappingProfile: null,
       oneQuestion: null,
+      oneQuestionApprovedAt: null,
       pilot: null,
       exportResult: null,
+      bulk: bulkInitial(),
       androidStagesRequired: false,
     };
-    this.#log('Local probe completed without sampling question content.', 'info', 'local-package');
+    this.#log(
+      'Local probe completed without sampling question content.',
+      'info',
+      'local-package',
+    );
     return report;
   }
 
-  async approveLocalMapping(_projectId: string, candidateId: string): Promise<LocalMappingApproval> {
+  async approveLocalMapping(
+    _projectId: string,
+    candidateId: string,
+    mapping: LocalMappingDefinition,
+  ): Promise<LocalMappingApproval> {
     if (!this.#local?.probe) throw new Error('Probe the local package first.');
     const profile = {
       schemaVersion: '1.0.0' as const,
@@ -586,13 +638,15 @@ class BrowserMockApi implements StepwiseApi {
       databasePath: 'questions.sqlite',
       provider: 'Synthetic provider',
       bank: 'Synthetic bank',
-      question: {
-        table: 'questions', idColumn: 'question_id', stemHtmlColumn: 'stem_html', stemTextColumn: null,
-        explanationHtmlColumn: 'explanation_html', explanationTextColumn: null,
-        mediaReferenceColumns: ['image_path'], subjectColumn: 'subject', systemColumn: null, topicColumn: 'topic', bankIdColumn: 'bank_id',
-      },
-      explanations: [], media: [], options: null, approvedCandidateId: candidateId, approvedBy: 'mock-operator',
-      approvedAt: now(), ambiguityDecisions: [], unresolvedDecisions: [],
+      question: mapping.question,
+      explanations: mapping.explanations,
+      media: mapping.media,
+      options: mapping.options,
+      approvedCandidateId: candidateId,
+      approvedBy: 'mock-operator',
+      approvedAt: now(),
+      ambiguityDecisions: [],
+      unresolvedDecisions: [],
     };
     this.#local.mappingProfile = profile;
     this.#log('Mapping profile 1.0.0 approved explicitly.', 'info', 'local-package');
@@ -603,26 +657,61 @@ class BrowserMockApi implements StepwiseApi {
     if (!this.#local?.mappingProfile) throw new Error('Approve the local mapping first.');
     const record = question(1);
     this.#local.oneQuestion = record;
-    this.#log('Local one-question test is ready for source comparison.', 'info', 'local-package');
-    return { record: structuredClone(record), stage: 'awaiting-operator', evidencePaths: record.provenance.evidencePaths };
+    this.#local.oneQuestionApprovedAt = null;
+    this.#log(
+      'Local one-question test is ready for source comparison.',
+      'info',
+      'local-package',
+    );
+    return {
+      record: structuredClone(record),
+      stage: 'awaiting-operator',
+      evidencePaths: record.provenance.evidencePaths,
+    };
   }
 
   async approveLocalOneQuestion(_projectId: string): Promise<CaptureResult> {
     if (!this.#local?.oneQuestion) throw new Error('Run the local one-question test first.');
     const record = this.#local.oneQuestion;
+    this.#local.oneQuestionApprovedAt = now();
     const project = this.#projects.find((item) => item.id === this.#activeProjectId);
-    if (project) { project.selectedMethod = 'local'; project.oneQuestionStatus = 'passed'; project.pilotStatus = 'ready'; }
-    return { record: structuredClone(record), stage: 'approved', evidencePaths: record.provenance.evidencePaths };
+    if (project) {
+      project.selectedMethod = 'local';
+      project.oneQuestionStatus = 'passed';
+      project.pilotStatus = 'ready';
+    }
+    return {
+      record: structuredClone(record),
+      stage: 'approved',
+      evidencePaths: record.provenance.evidencePaths,
+    };
   }
 
   async runLocalPilot(_projectId: string) {
-    if (!this.#local?.oneQuestion) throw new Error('Approve the local one-question test first.');
+    if (!this.#local?.oneQuestion)
+      throw new Error('Approve the local one-question test first.');
     const metrics: PilotMetrics = {
-      attempted: 50, complete: 50, valid: 50, needsReview: 0, invalid: 0,
-      missingExplanations: 0, missingMedia: 0, duplicateSourceIds: 0, duplicateHashes: 0,
-      averageSeconds: 0.12, medianSeconds: 0.1, p95Seconds: 0.2, retries: 0,
-      appCrashes: 0, emulatorCrashes: 0, sessionExpiryEvents: 0, unexpectedScreens: 0,
-      truncationWarnings: 0, workerRestarts: 0, accepted: true, reasons: [],
+      attempted: 50,
+      complete: 50,
+      valid: 50,
+      needsReview: 0,
+      invalid: 0,
+      missingExplanations: 0,
+      missingMedia: 0,
+      duplicateSourceIds: 0,
+      duplicateHashes: 0,
+      averageSeconds: 0.12,
+      medianSeconds: 0.1,
+      p95Seconds: 0.2,
+      retries: 0,
+      appCrashes: 0,
+      emulatorCrashes: 0,
+      sessionExpiryEvents: 0,
+      unexpectedScreens: 0,
+      truncationWarnings: 0,
+      workerRestarts: 0,
+      accepted: true,
+      reasons: [],
     };
     const result = {
       firstRecordPath: 'local/one-question/one-question.jsonl',
@@ -632,22 +721,87 @@ class BrowserMockApi implements StepwiseApi {
       metrics,
     };
     this.#local.pilot = result;
+    this.#local.bulk = { ...bulkInitial('ready'), total: 60 };
     const project = this.#projects.find((item) => item.id === this.#activeProjectId);
-    if (project) { project.pilotStatus = 'passed'; project.bulkStatus = 'ready'; }
+    if (project) {
+      project.pilotStatus = 'passed';
+      project.bulkStatus = 'ready';
+    }
     this.#log('Local 50-question pilot passed its acceptance gate.', 'info', 'local-package');
     return structuredClone(result);
   }
 
   async runLocalExport(_projectId: string) {
-    if (!this.#local?.pilot?.metrics.accepted) throw new Error('Run and pass the local pilot first.');
-    const result = { outputDirectory: 'local/export', files: ['local/export/questions.jsonl', 'local/export/needs-review.jsonl', 'local/export/failures.jsonl', 'local/export/validation-report.json', 'local/export/validation-report.html', 'local/export/provenance.json', 'local/export/extraction-summary.json', 'local/export/checkpoints/local-export.json'], accepted: 50, needsReview: 0, failed: 0, resumed: false };
+    if (!this.#local?.pilot?.metrics.accepted)
+      throw new Error('Run and pass the local pilot first.');
+    const result = {
+      outputDirectory: 'local/export',
+      files: [
+        'local/export/questions.jsonl',
+        'local/export/needs-review.jsonl',
+        'local/export/failures.jsonl',
+        'local/export/validation-report.json',
+        'local/export/validation-report.html',
+        'local/export/provenance.json',
+        'local/export/extraction-summary.json',
+        'local/export/checkpoints/local-export.json',
+      ],
+      accepted: 50,
+      needsReview: 0,
+      failed: 0,
+      resumed: false,
+      status: 'completed' as const,
+    };
     this.#local.exportResult = result;
-    this.#log('Local export completed; no production import is available.', 'info', 'local-package');
+    this.#local.bulk = {
+      ...bulkInitial('completed'),
+      total: 50,
+      completed: 50,
+      valid: 50,
+    };
+    this.#log(
+      'Local export completed; no production import is available.',
+      'info',
+      'local-package',
+    );
     return structuredClone(result);
   }
 
   async localPackageSnapshot(_projectId: string): Promise<LocalPackageSnapshot> {
-    return structuredClone(this.#local ?? { sourceRoot: null, probe: null, mappingCandidates: [], mappingProfile: null, oneQuestion: null, pilot: null, exportResult: null, androidStagesRequired: false });
+    return structuredClone(
+      this.#local ?? {
+        sourceRoot: null,
+        probe: null,
+        mappingCandidates: [],
+        mappingProfile: null,
+        oneQuestion: null,
+        oneQuestionApprovedAt: null,
+        pilot: null,
+        exportResult: null,
+        bulk: bulkInitial(),
+        androidStagesRequired: false,
+      },
+    );
+  }
+
+  async localBulkAction(
+    _projectId: string,
+    action: 'start' | 'pause' | 'resume' | 'stop' | 'retry',
+  ): Promise<BulkSnapshot> {
+    if (!this.#local?.pilot?.metrics.accepted)
+      throw new Error('Run and pass the local pilot first.');
+    if (action === 'pause' || action === 'stop') {
+      this.#local.bulk = { ...this.#local.bulk, status: 'paused', activeWorkers: 0 };
+      return structuredClone(this.#local.bulk);
+    }
+    this.#local.bulk = { ...this.#local.bulk, status: 'running', activeWorkers: 1 };
+    const running = structuredClone(this.#local.bulk);
+    setTimeout(() => {
+      if (!this.#local || this.#local.bulk.status !== 'running') return;
+      void this.runLocalExport(_projectId);
+    }, 500);
+    this.#log(`Local bulk ${action} requested.`, 'info', 'local-package');
+    return running;
   }
 
   async runtimeAction(

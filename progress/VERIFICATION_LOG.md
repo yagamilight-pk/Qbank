@@ -43,4 +43,32 @@ Use append-only dated entries for material verification. Update the current base
 ## Pending external verification
 
 - Live ADB/Appium/emulator/JADX behavior requires an operator-authorized application, account/session, and target device.
-- Installer signing requires the operator's real signing identity.
+- Publicly trusted installer signing requires a CA-issued identity; the development installer uses an explicitly untrusted self-signed certificate.
+
+## 2026-07-21 — Standalone local-package route
+
+- `corepack pnpm check`: pass; Prettier, ESLint, strict TypeScript, and Vitest all passed.
+- Vitest result: 11 test files, 46 tests passed.
+- Focused local/checkpoint result: 2 files, 10 tests passed, including source mutation refusal, explicit mapping validation, inline/relational data, media ambiguity, exactly-50 gating, torn-tail recovery, and middle-corruption refusal.
+- `corepack pnpm test:ui`: pass; 2 tests passed in 12.6 seconds.
+- Local UI coverage: create project → select folder → metadata probe → mapping approval → one-question extraction/approval → exactly-50 pilot → start/pause/resume → synthetic completion → Android-stage bypass.
+- The local workflow test used only browser mock fixtures. No real iMD probe, pilot, or bulk export was executed.
+- Repository scan found no OpenAI/AI request implementation. The only production `fetch` calls are in the separately gated localhost Appium adapter; the Local Package route does not invoke it.
+- `corepack pnpm package:win`: pass; main, preload, and renderer built and `release/win-unpacked` was regenerated.
+- Packaged executable: `D:\Qbank\release\win-unpacked\STEPWISE QBank Extractor.exe`, 225,719,296 bytes.
+- SHA-256: `2A18EED92361E68774F77F223662170E822A6051EE6C59533CCB0D929104D7A3`.
+- Authenticode status: `NotSigned`.
+- With `ELECTRON_RUN_AS_NODE` removed, the executable remained alive for eight seconds; smoke PID `5220` was stopped afterward.
+
+## 2026-07-21 — Self-signed development installer
+
+- Created `CN=STEPWISE Development` in `Cert:\CurrentUser\My` with a non-exportable RSA 3072-bit private key, valid through 2028-07-21.
+- Certificate thumbprint: `98DFB2ADDD37A8C0F23CF3E802E7DB58535973FF`.
+- `corepack pnpm check`: pass after NSIS/signing changes; 11 Vitest files and all 46 tests passed.
+- Signed offline with no timestamp server; Electron Builder signed the application executable, elevation helper, uninstaller, and NSIS installer.
+- Installer: `D:\Qbank\release\STEPWISE-QBank-Extractor-Setup-0.1.0-x64.exe`, 99,902,968 bytes, SHA-256 `ED771C9FD9A452596A0F225B0782996705633C67712BD32E5568802EABC5FFE5`.
+- Unpacked executable: `D:\Qbank\release\win-unpacked\STEPWISE QBank Extractor.exe`, 225,723,000 bytes, SHA-256 `98C44F5C277195A582F69580C5FC8172141E38A41AB140E6E675C7DF04AEFB34`.
+- Both artifacts contain signer `CN=STEPWISE Development` with the expected thumbprint. Authenticode reports an untrusted root, as expected for a self-signed certificate that was not added to Trusted Root.
+- Exported only the public certificate to `D:\Qbank\release\STEPWISE-Development-Code-Signing.cer` (SHA-256 `455811A4765D1FD44E90979A5EB5EF8748ACA03A23DCBD82CC929623A77A0FCF`); no private key file exists.
+- Installer smoke: silent install exit 0 → installed application alive after eight seconds → silent uninstall exit 0 → temporary `C:\tmp` installation removed.
+- No real iMD probe, pilot, or bulk export was run during packaging or installer verification.

@@ -12,6 +12,7 @@ import type {
 } from '@stepwise/schemas';
 import type {
   LocalExportResult,
+  LocalMappingDefinition,
   LocalMappingProfile,
   LocalPilotResult,
   LocalProbeReport,
@@ -52,8 +53,10 @@ export type LocalPackageSnapshot = {
   mappingCandidates: MappingCandidate[];
   mappingProfile: LocalMappingProfile | null;
   oneQuestion: NormalizedQuestion | null;
+  oneQuestionApprovedAt: string | null;
   pilot: LocalPilotResult | null;
   exportResult: LocalExportResult | null;
+  bulk: BulkSnapshot;
   androidStagesRequired: false;
 };
 
@@ -91,12 +94,17 @@ export type StepwiseApi = {
   approveLocalMapping(
     projectId: string,
     candidateId: string,
+    mapping: LocalMappingDefinition,
     decisions?: { decision: string; resolvedBy: string }[],
   ): Promise<LocalMappingApproval>;
   runLocalOneQuestion(projectId: string): Promise<CaptureResult>;
   approveLocalOneQuestion(projectId: string): Promise<CaptureResult>;
   runLocalPilot(projectId: string): Promise<LocalPilotResult>;
   runLocalExport(projectId: string): Promise<LocalExportResult>;
+  localBulkAction(
+    projectId: string,
+    action: 'start' | 'pause' | 'resume' | 'stop' | 'retry',
+  ): Promise<BulkSnapshot>;
   localPackageSnapshot(projectId: string): Promise<LocalPackageSnapshot>;
   runtimeAction(
     projectId: string,

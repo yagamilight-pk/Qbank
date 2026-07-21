@@ -18,11 +18,19 @@ export function quoteIdentifier(value: string): string {
 }
 
 function stringValue(value: SqliteValue | undefined): string {
-  return typeof value === 'string' ? value : value === null || value === undefined ? '' : String(value);
+  return typeof value === 'string'
+    ? value
+    : value === null || value === undefined
+      ? ''
+      : String(value);
 }
 
 function numberValue(value: SqliteValue | undefined): number {
-  return typeof value === 'bigint' ? Number(value) : typeof value === 'number' ? value : Number(value ?? 0);
+  return typeof value === 'bigint'
+    ? Number(value)
+    : typeof value === 'number'
+      ? value
+      : Number(value ?? 0);
 }
 
 export function openReadOnlyDatabase(path: string): DatabaseSync {
@@ -37,11 +45,7 @@ export function openReadOnlyDatabase(path: string): DatabaseSync {
 }
 
 const rolePatterns: Record<CandidateFieldRole, readonly RegExp[]> = {
-  'question-id': [
-    /^(question|item|mcq)[_-]?id$/iu,
-    /^(qid|questionid|itemid)$/iu,
-    /^id$/iu,
-  ],
+  'question-id': [/^(question|item|mcq)[_-]?id$/iu, /^(qid|questionid|itemid)$/iu, /^id$/iu],
   stem: [
     /^(question|stem)(?:[_-]?(html|text|body|content))?$/iu,
     /^(questiontext|questionbody|prompt)$/iu,
@@ -55,8 +59,14 @@ const rolePatterns: Record<CandidateFieldRole, readonly RegExp[]> = {
     /^(image|img|media|asset|figure|picture)(?:[_-]?(id|url|uri|path|name|file))?$/iu,
     /(?:image|img|media|asset|figure|picture).*(?:id|url|uri|path|name|file)/iu,
   ],
-  options: [/(?:option|choice|answer)[_-]?(?:json|html|text|list|data)?$/iu, /(?:options|choices)/iu],
-  'correct-answer': [/(?:correct|answer)[_-]?(?:id|key|index|label|value)?$/iu, /is[_-]?correct/iu],
+  options: [
+    /^(?:options|choices|answers)(?:[_-]?(?:json|html|text|list|data))?$/iu,
+    /^(?:option|choice)[_-]?(?:json|html|text|list|data)$/iu,
+  ],
+  'correct-answer': [
+    /(?:correct|answer)[_-]?(?:id|key|index|label|value)?$/iu,
+    /is[_-]?correct/iu,
+  ],
   taxonomy: [/(?:subject|system|topic|taxonomy|category|specialty|tag)/iu],
   'bank-id': [/(?:bank|package|module|section)[_-]?(?:id|key|name)?$/iu],
 };
@@ -91,12 +101,15 @@ function candidateFields(table: string, columns: readonly SqliteColumn[]): Candi
     }
   }
   return candidates.toSorted(
-    (left, right) => right.confidence - left.confidence || left.column.localeCompare(right.column),
+    (left, right) =>
+      right.confidence - left.confidence || left.column.localeCompare(right.column),
   );
 }
 
 function tableColumns(database: DatabaseSync, name: string): SqliteColumn[] {
-  const rows = database.prepare(`PRAGMA table_info(${quoteIdentifier(name)})`).all() as SqliteRow[];
+  const rows = database
+    .prepare(`PRAGMA table_info(${quoteIdentifier(name)})`)
+    .all() as SqliteRow[];
   return rows.map((row) => ({
     name: stringValue(row.name),
     declaredType: stringValue(row.type),
@@ -107,7 +120,9 @@ function tableColumns(database: DatabaseSync, name: string): SqliteColumn[] {
 }
 
 function tableForeignKeys(database: DatabaseSync, name: string): SqliteForeignKey[] {
-  const rows = database.prepare(`PRAGMA foreign_key_list(${quoteIdentifier(name)})`).all() as SqliteRow[];
+  const rows = database
+    .prepare(`PRAGMA foreign_key_list(${quoteIdentifier(name)})`)
+    .all() as SqliteRow[];
   return rows.map((row) => ({
     id: numberValue(row.id),
     sequence: numberValue(row.seq),
@@ -120,7 +135,9 @@ function tableForeignKeys(database: DatabaseSync, name: string): SqliteForeignKe
 }
 
 function tableIndexes(database: DatabaseSync, name: string): SqliteIndex[] {
-  const rows = database.prepare(`PRAGMA index_list(${quoteIdentifier(name)})`).all() as SqliteRow[];
+  const rows = database
+    .prepare(`PRAGMA index_list(${quoteIdentifier(name)})`)
+    .all() as SqliteRow[];
   return rows.map((row) => {
     const indexName = stringValue(row.name);
     const columns = database
@@ -148,7 +165,7 @@ function reportObject(database: DatabaseSync, row: SqliteRow): SqliteObject {
   const name = stringValue(row.name);
   const type = stringValue(row.type) === 'view' ? 'view' : 'table';
   const columns = tableColumns(database, name);
-  let rowCount: number | null = null;
+  let rowCount: number | null;
   try {
     const countRow = database
       .prepare(`SELECT COUNT(*) AS count FROM ${quoteIdentifier(name)}`)
@@ -200,7 +217,8 @@ export function inspectSqliteDatabase(file: ScannedFile): SqliteDatabaseReport {
       candidateQuestionTables: objects
         .filter(
           (object) =>
-            object.candidateRoles.includes('question-id') && object.candidateRoles.includes('stem'),
+            object.candidateRoles.includes('question-id') &&
+            object.candidateRoles.includes('stem'),
         )
         .map((object) => object.name),
       candidateContentTables: tablesWith(['stem', 'explanation', 'options', 'correct-answer']),

@@ -9,6 +9,7 @@ import {
   reviewActionInputSchema,
   runtimeActionInputSchema,
 } from '@stepwise/schemas';
+import { localMappingDefinitionSchema } from '@stepwise/extraction-local';
 import { StepwiseService } from './service';
 
 let mainWindow: BrowserWindow | null = null;
@@ -88,7 +89,9 @@ function registerIpc(): void {
   });
   ipcMain.handle('stepwise:local:select-folder', async (_event, input: unknown) => {
     const { projectId } = projectIdInputSchema.parse(input);
-    const selected = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] });
+    const selected = await dialog.showOpenDialog({
+      properties: ['openDirectory', 'createDirectory'],
+    });
     if (selected.canceled || selected.filePaths[0] === undefined)
       throw new Error('No local package folder was selected.');
     return getService().selectLocalFolder(projectId, selected.filePaths[0]);
@@ -99,9 +102,20 @@ function registerIpc(): void {
   });
   ipcMain.handle('stepwise:local:approve-mapping', (_event, input: unknown) => {
     const parsed = projectIdInputSchema
-      .extend({ candidateId: z.string().min(1), decisions: z.array(z.object({ decision: z.string().min(1), resolvedBy: z.string().min(1) })).default([]) })
+      .extend({
+        candidateId: z.string().min(1),
+        mapping: localMappingDefinitionSchema,
+        decisions: z
+          .array(z.object({ decision: z.string().min(1), resolvedBy: z.string().min(1) }))
+          .default([]),
+      })
       .parse(input);
-    return getService().approveLocalMapping(parsed.projectId, parsed.candidateId, parsed.decisions);
+    return getService().approveLocalMapping(
+      parsed.projectId,
+      parsed.candidateId,
+      parsed.mapping,
+      parsed.decisions,
+    );
   });
   ipcMain.handle('stepwise:local:one-question', (_event, input: unknown) => {
     const { projectId } = projectIdInputSchema.parse(input);
@@ -118,6 +132,10 @@ function registerIpc(): void {
   ipcMain.handle('stepwise:local:export', (_event, input: unknown) => {
     const { projectId } = projectIdInputSchema.parse(input);
     return getService().runLocalExport(projectId);
+  });
+  ipcMain.handle('stepwise:local:bulk-action', (_event, input: unknown) => {
+    const parsed = bulkActionInputSchema.parse(input);
+    return getService().localBulkAction(parsed.projectId, parsed.action);
   });
   ipcMain.handle('stepwise:local:snapshot', (_event, input: unknown) => {
     const { projectId } = projectIdInputSchema.parse(input);

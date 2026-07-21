@@ -42,11 +42,17 @@ export async function recoverJsonl(
   });
   const records: unknown[] = [];
   let discardedLines = 0;
-  for (const line of input.split(/\r?\n/u)) {
+  const lines = input.split(/\r?\n/u);
+  const lastContentIndex = lines.findLastIndex((line) => line.trim().length > 0);
+  for (const [index, line] of lines.entries()) {
     if (line.trim().length === 0) continue;
     try {
       records.push(JSON.parse(line) as unknown);
     } catch {
+      if (index !== lastContentIndex)
+        throw new Error(
+          `Malformed JSONL at line ${index + 1}; only an incomplete final line can be recovered safely.`,
+        );
       discardedLines += 1;
     }
   }

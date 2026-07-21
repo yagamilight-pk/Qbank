@@ -11,11 +11,13 @@ import {
 import { LiveDiagnosticAdapter, MockDiagnosticAdapter } from '@stepwise/diagnostics';
 import { recommendExtractionMethod, type MethodAvailability } from '@stepwise/domain';
 import {
+  assertMappingDefinition,
   approveMappingCandidate,
   probeLocalPackage,
   runLocalExport,
   runLocalOneQuestion,
   runLocalPilot,
+  type LocalMappingDefinition,
   type LocalMappingProfile,
   type LocalPilotResult,
   type LocalProbeReport,
@@ -72,12 +74,14 @@ const syntheticPng = Buffer.from(
 );
 
 type BulkLoop = { stopRequested: boolean; paused: boolean; running: boolean };
+type LocalExportControl = { state: 'running' | 'paused' | 'stopped' };
 type LocalState = {
   sourceRoot: string | null;
   probe: LocalProbeReport | null;
   mappingCandidates: MappingCandidate[];
   mappingProfile: LocalMappingProfile | null;
   oneQuestion: NormalizedQuestion | null;
+  oneQuestionApprovedAt: string | null;
   pilot: LocalPilotResult | null;
   exportResult: Awaited<ReturnType<typeof runLocalExport>> | null;
 };
@@ -114,6 +118,7 @@ export class StepwiseService {
   readonly #logs: LogEntry[] = [];
   readonly #runtime = new Map<string, RuntimeControlResult>();
   readonly #local = new Map<string, LocalState>();
+  readonly #localExportControls = new Map<string, LocalExportControl>();
   readonly #ownership = new PartitionOwnership();
   #activeProjectId: string | null = null;
 
@@ -212,15 +217,18 @@ export class StepwiseService {
       const saved = await this.#store.getWorkflowState<LocalState>(projectId, 'local-package');
       this.#local.set(
         projectId,
-        saved ?? {
-          sourceRoot: null,
-          probe: null,
-          mappingCandidates: [],
-          mappingProfile: null,
-          oneQuestion: null,
-          pilot: null,
-          exportResult: null,
-        },
+        saved === null
+          ? {
+              sourceRoot: null,
+              probe: null,
+              mappingCandidates: [],
+              mappingProfile: null,
+              oneQuestion: null,
+              oneQuestionApprovedAt: null,
+              pilot: null,
+              exportResult: null,
+            }
+          : { ...saved, oneQuestionApprovedAt: saved.oneQuestionApprovedAt ?? null },
       );
     }
   }
@@ -319,10 +327,12 @@ export class StepwiseService {
       mappingCandidates: [],
       mappingProfile: null,
       oneQuestion: null,
+      oneQuestionApprovedAt: null,
       pilot: null,
       exportResult: null,
     };
     await this.#saveLocalState(projectId, next);
+    this.#bulkSnapshots.set(projectId, initialBulk());
     await this.#store.update(projectId, (project) => ({
       ...project,
       validationConfiguration: {
@@ -373,6 +383,7 @@ export class StepwiseService {
   async approveLocalMapping(
     projectId: string,
     candidateId: string,
+    mapping: LocalMappingDefinition,
     decisions: { decision: string; resolvedBy: string }[] = [],
   ): Promise<LocalMappingApproval> {
     const project = await this.#requireProject(projectId);
@@ -381,6 +392,12 @@ export class StepwiseService {
       throw new Error('Probe the selected local package before approving a mapping.');
     const candidate = state.mappingCandidates.find((entry) => entry.id === candidateId);
     if (candidate === undefined) throw new Error('The mapping candidate was not found.');
+    const database = state.probe.databases.find(
+      (entry) => entry.relativePath === candidate.databasePath,
+    );
+    if (database === undefined)
+      throw new Error('The candidate database report is unavailable.');
+    assertMappingDefinition(database, mapping);
     const profile = approveMappingCandidate({
       sourceRoot: state.sourceRoot,
       candidate,
@@ -388,6 +405,7 @@ export class StepwiseService {
       bank: project.bankName,
       approvedBy: 'desktop-operator',
       ambiguityDecisions: decisions,
+      mapping,
     });
     const mappingPath = await this.#store.writeEvidence(
       projectId,
@@ -398,9 +416,11 @@ export class StepwiseService {
       ...state,
       mappingProfile: profile,
       oneQuestion: null,
+      oneQuestionApprovedAt: null,
       pilot: null,
       exportResult: null,
     });
+    this.#bulkSnapshots.set(projectId, initialBulk());
     await this.#store.appendAudit(projectId, 'local-package.mapping-approved', {
       profileId: profile.profileId,
       version: profile.version,
@@ -429,7 +449,11 @@ export class StepwiseService {
       state.mappingProfile,
       this.#store.projectPath(projectId, 'local', 'one-question'),
     );
-    await this.#saveLocalState(projectId, { ...state, oneQuestion: result.record });
+    await this.#saveLocalState(projectId, {
+      ...state,
+      oneQuestion: result.record,
+      oneQuestionApprovedAt: null,
+    });
     await this.#store.update(projectId, (project) => ({
       ...project,
       oneQuestionStatus: 'needs-review',
@@ -456,15 +480,22 @@ export class StepwiseService {
     const state = await this.#localState(projectId);
     if (state.oneQuestion === null)
       throw new Error('Run the local one-question test before approving it.');
+    if (state.oneQuestion.validation.status === 'invalid')
+      throw new Error(
+        'An invalid one-question result cannot be approved. Correct the mapping first.',
+      );
+    const approvedAt = new Date().toISOString();
+    await this.#saveLocalState(projectId, { ...state, oneQuestionApprovedAt: approvedAt });
     await this.#store.update(projectId, (project) => ({
       ...project,
       selectedMethod: 'local',
-      selectedMethodApprovedAt: new Date().toISOString(),
+      selectedMethodApprovedAt: approvedAt,
       selectorProfileVersion: state.mappingProfile?.version ?? null,
       oneQuestionStatus: 'passed',
       pilotStatus: 'ready',
       bulkStatus: 'locked',
     }));
+    this.#bulkSnapshots.set(projectId, initialBulk());
     await this.#store.appendAudit(projectId, 'local-package.one-question-approved', {
       questionId: state.oneQuestion.source.questionId,
       mappingProfileId: state.mappingProfile?.profileId ?? null,
@@ -487,7 +518,8 @@ export class StepwiseService {
     const state = await this.#localState(projectId);
     if (project.oneQuestionStatus !== 'passed')
       throw new Error('Approve the local one-question source comparison before the pilot.');
-    if (state.mappingProfile === null) throw new Error('The approved local mapping is missing.');
+    if (state.mappingProfile === null)
+      throw new Error('The approved local mapping is missing.');
     await this.#store.update(projectId, (current) => ({ ...current, pilotStatus: 'running' }));
     const pilot = await runLocalPilot(
       state.mappingProfile,
@@ -500,6 +532,17 @@ export class StepwiseService {
       pilotStatus: pilot.metrics.accepted ? 'passed' : 'failed',
       bulkStatus: pilot.metrics.accepted ? 'ready' : 'locked',
     }));
+    const database = state.probe?.databases.find(
+      (entry) => entry.relativePath === state.mappingProfile?.databasePath,
+    );
+    const total =
+      database?.objects.find((object) => object.name === state.mappingProfile?.question.table)
+        ?.rowCount ?? pilot.metrics.attempted;
+    this.#bulkSnapshots.set(projectId, {
+      ...initialBulk(),
+      status: pilot.metrics.accepted ? 'ready' : 'locked',
+      total: Math.max(1, total),
+    });
     await this.#store.appendAudit(projectId, 'local-package.pilot-completed', pilot.metrics);
     this.#log(
       pilot.metrics.accepted ? 'info' : 'warn',
@@ -510,20 +553,50 @@ export class StepwiseService {
     return pilot;
   }
 
-  async runLocalExport(projectId: string): Promise<Awaited<ReturnType<typeof runLocalExport>>> {
-    const project = await this.#requireProject(projectId);
+  async runLocalExport(
+    projectId: string,
+    control?: LocalExportControl,
+  ): Promise<Awaited<ReturnType<typeof runLocalExport>>> {
+    await this.#requireProject(projectId);
     const state = await this.#localState(projectId);
-    if (project.bulkStatus !== 'ready' || state.pilot?.metrics.accepted !== true)
+    if (state.pilot?.metrics.accepted !== true)
       throw new Error('Local bulk export remains locked until the pilot gate passes.');
-    if (state.mappingProfile === null) throw new Error('The approved local mapping is missing.');
+    if (state.mappingProfile === null)
+      throw new Error('The approved local mapping is missing.');
     await this.#store.update(projectId, (current) => ({ ...current, bulkStatus: 'running' }));
     const result = await runLocalExport({
       profile: state.mappingProfile,
       outputDirectory: this.#store.projectPath(projectId, 'local', 'export'),
       pilotMetricsPath: state.pilot.metricsPath,
+      ...(control === undefined
+        ? {}
+        : {
+            control: {
+              requestedState: () => control.state,
+              onCheckpoint: (snapshot: BulkSnapshot) => {
+                this.#bulkSnapshots.set(projectId, snapshot);
+              },
+            },
+          }),
     });
     await this.#saveLocalState(projectId, { ...state, exportResult: result });
-    await this.#store.update(projectId, (current) => ({ ...current, bulkStatus: 'completed' }));
+    await this.#store.update(projectId, (current) => ({
+      ...current,
+      bulkStatus: result.status === 'completed' ? 'completed' : 'paused',
+    }));
+    const recoveredReview = await recoverJsonl(
+      join(result.outputDirectory, 'needs-review.jsonl'),
+    );
+    const localReviewRecords = recoveredReview.records.flatMap((value) => {
+      const parsed = validateQuestionSafe(value);
+      return parsed === null ? [] : [parsed];
+    });
+    const existingRecords = this.#records.get(projectId) ?? [];
+    const localIds = new Set(localReviewRecords.map((record) => record.source.questionId));
+    this.#records.set(projectId, [
+      ...existingRecords.filter((record) => !localIds.has(record.source.questionId)),
+      ...localReviewRecords,
+    ]);
     await this.#store.appendAudit(projectId, 'local-package.export-completed', {
       files: result.files,
       accepted: result.accepted,
@@ -532,17 +605,70 @@ export class StepwiseService {
       resumed: result.resumed,
     });
     this.#log(
-      'info',
+      result.status === 'completed' ? 'info' : 'warn',
       'local-package',
-      `Local export completed with ${result.accepted} valid, ${result.needsReview} review, and ${result.failed} failed record(s).`,
+      `Local export ${result.status} with ${result.accepted} valid, ${result.needsReview} review, and ${result.failed} failed record(s).`,
       projectId,
     );
     return result;
   }
 
+  async localBulkAction(
+    projectId: string,
+    action: 'start' | 'pause' | 'resume' | 'stop' | 'retry',
+  ): Promise<BulkSnapshot> {
+    await this.#requireProject(projectId);
+    const state = await this.#localState(projectId);
+    if (action === 'pause' || action === 'stop') {
+      const control = this.#localExportControls.get(projectId);
+      if (control !== undefined) control.state = action === 'pause' ? 'paused' : 'stopped';
+      const current = this.#bulkSnapshots.get(projectId) ?? initialBulk();
+      const paused = { ...current, status: 'paused' as const, activeWorkers: 0 };
+      this.#bulkSnapshots.set(projectId, paused);
+      await this.#store.update(projectId, (project) => ({ ...project, bulkStatus: 'paused' }));
+      return paused;
+    }
+    if (state.pilot?.metrics.accepted !== true)
+      throw new Error('Local bulk export remains locked until the pilot gate passes.');
+    const active = this.#localExportControls.get(projectId);
+    if (active?.state === 'running') return this.#bulkSnapshots.get(projectId) ?? initialBulk();
+    const control: LocalExportControl = { state: 'running' };
+    this.#localExportControls.set(projectId, control);
+    const current = this.#bulkSnapshots.get(projectId) ?? initialBulk();
+    const running = { ...current, status: 'running' as const, activeWorkers: 1 };
+    this.#bulkSnapshots.set(projectId, running);
+    void this.runLocalExport(projectId, control)
+      .catch(async (cause: unknown) => {
+        const failed = {
+          ...(this.#bulkSnapshots.get(projectId) ?? running),
+          status: 'failed' as const,
+          activeWorkers: 0,
+        };
+        this.#bulkSnapshots.set(projectId, failed);
+        await this.#store.update(projectId, (project) => ({
+          ...project,
+          bulkStatus: 'failed',
+        }));
+        this.#log(
+          'error',
+          'local-package',
+          `Local export failed: ${cause instanceof Error ? cause.message : String(cause)}`,
+          projectId,
+        );
+      })
+      .finally(() => {
+        this.#localExportControls.delete(projectId);
+      });
+    return running;
+  }
+
   async localPackageSnapshot(projectId: string): Promise<LocalPackageSnapshot> {
     const state = await this.#localState(projectId);
-    return { ...structuredClone(state), androidStagesRequired: false };
+    return {
+      ...structuredClone(state),
+      bulk: structuredClone(this.#bulkSnapshots.get(projectId) ?? initialBulk()),
+      androidStagesRequired: false,
+    };
   }
 
   async runReconnaissance(projectId: string): Promise<ReconnaissanceResult> {

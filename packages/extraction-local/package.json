@@ -11,6 +11,7 @@
     "@stepwise/extraction-core": "workspace:*",
     "@stepwise/reporting": "workspace:*",
     "@stepwise/schemas": "workspace:*",
-    "@stepwise/validation": "workspace:*"
+    "@stepwise/validation": "workspace:*",
+    "zod": "4.3.6"
   }
 }

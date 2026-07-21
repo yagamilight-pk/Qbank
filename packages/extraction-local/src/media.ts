@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, open, rename } from 'node:fs/promises';
+import { copyFile, mkdir, open, rename, unlink } from 'node:fs/promises';
 import { basename, dirname, extname, join, normalize, relative, resolve } from 'node:path';
 import type { MediaResolution, ScannedFile } from './types';
 import { isMediaFile } from './scanner';
@@ -17,7 +17,7 @@ function pushIndex(index: Map<string, ScannedFile[]>, key: string, file: Scanned
 
 function numericSuffix(value: string): string | null {
   const stem = basename(value, extname(value));
-  return stem.match(/(\d+)$/u)?.[1] ?? null;
+  return /(\d+)$/u.exec(stem)?.[1] ?? null;
 }
 
 export class MediaIndex {
@@ -53,7 +53,10 @@ export class MediaIndex {
       ],
     ];
     const suffix = numericSuffix(trimmed);
-    const candidates = suffix === null ? strategies : [...strategies, ['unique-numeric-suffix', this.#numeric, suffix] as const];
+    const candidates =
+      suffix === null
+        ? strategies
+        : [...strategies, ['unique-numeric-suffix', this.#numeric, suffix] as const];
     for (const [strategy, index, key] of candidates) {
       const matches = index.get(key) ?? [];
       if (matches.length === 1) {
@@ -97,13 +100,14 @@ export function safeFilePart(value: string): string {
 function extensionFor(file: ScannedFile): string {
   const existing = extname(file.relativePath).toLocaleLowerCase('en-US');
   if (/^\.[a-z0-9]{1,8}$/u.test(existing)) return existing;
-  return {
+  const detectedExtensions: Partial<Record<ScannedFile['kind'], string>> = {
     jpeg: '.jpg',
     png: '.png',
     gif: '.gif',
     webp: '.webp',
     bmp: '.bmp',
-  }[file.kind] ?? '.bin';
+  };
+  return detectedExtensions[file.kind] ?? '.bin';
 }
 
 export async function sha256File(path: string): Promise<`sha256:${string}`> {
@@ -147,10 +151,19 @@ export async function copyResolvedMedia(input: {
   await mkdir(dirname(destination), { recursive: true });
   const temporary = `${destination}.${process.pid}.tmp`;
   await copyFile(input.resolution.file.absolutePath, temporary);
+  const copiedChecksum = await sha256File(temporary);
+  if (copiedChecksum !== checksum) {
+    await unlink(temporary).catch(() => undefined);
+    throw new Error('Copied media checksum does not match the read-only source file.');
+  }
   await rename(temporary, destination).catch(async (cause: unknown) => {
-    const code = cause !== null && typeof cause === 'object' && 'code' in cause ? cause.code : null;
+    const code =
+      cause !== null && typeof cause === 'object' && 'code' in cause ? cause.code : null;
     if (code !== 'EEXIST') throw cause;
+    await unlink(temporary).catch(() => undefined);
   });
+  if ((await sha256File(destination)) !== checksum)
+    throw new Error('Existing destination media checksum does not match the source file.');
   return {
     localPath: `media/${filename}`,
     sha256: checksum,

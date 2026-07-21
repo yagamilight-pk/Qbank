@@ -1,9 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
-import { createInterface } from 'node:readline';
-import { CheckpointStore, appendJsonlRecord, writeJsonlAtomic } from '@stepwise/checkpointing';
+import {
+  CheckpointStore,
+  appendJsonlRecord,
+  recoverJsonl,
+  writeJsonlAtomic,
+} from '@stepwise/checkpointing';
 import { evaluatePilotGate } from '@stepwise/domain';
 import { renderValidationReportHtml, type ValidationReport } from '@stepwise/reporting';
 import {
@@ -11,6 +14,8 @@ import {
   type NormalizedQuestion,
   type PilotMetrics,
   type ValidationIssue,
+  normalizedQuestionSchema,
+  pilotMetricsSchema,
 } from '@stepwise/schemas';
 import { htmlToPlainText, normalizeText, validateQuestion } from '@stepwise/validation';
 import { assertApprovedMapping, detectMappingCandidates } from './mapping';
@@ -57,12 +62,112 @@ function splitReferences(value: string | null): string[] {
     try {
       const parsed = JSON.parse(trimmed) as unknown;
       if (Array.isArray(parsed))
-        return parsed.filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0);
+        return parsed.filter(
+          (entry): entry is string => typeof entry === 'string' && entry.trim().length > 0,
+        );
     } catch {
       return [trimmed];
     }
   }
-  return trimmed.split(/[|;\r\n]+/u).map((item) => item.trim()).filter(Boolean);
+  return trimmed
+    .split(/[|;\r\n]+/u)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+type InlineOptionsResult = {
+  options: NormalizedQuestion['options'];
+  warning: ValidationIssue | null;
+};
+
+function isUnknownRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function parseInlineOptions(
+  rawOptions: string | null,
+  rawCorrectAnswer: string | null,
+  evidenceReference: string,
+): InlineOptionsResult {
+  if (rawOptions === null || rawOptions.trim().length === 0)
+    return { options: [], warning: null };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawOptions) as unknown;
+  } catch {
+    return {
+      options: [],
+      warning: {
+        code: 'INLINE_OPTIONS_UNPARSEABLE',
+        severity: 'warning',
+        fieldPath: 'options',
+        message: 'The mapped inline options value is not valid JSON.',
+        suggestedResolution:
+          'Review the mapping and select a row-based option table when available.',
+        evidenceReference,
+      },
+    };
+  }
+  const entries: unknown[] = Array.isArray(parsed)
+    ? parsed.map((entry: unknown) => entry)
+    : isUnknownRecord(parsed)
+      ? Object.entries(parsed).map(([label, value]) => ({ label, text: value }))
+      : [];
+  if (entries.length === 0)
+    return {
+      options: [],
+      warning: {
+        code: 'INLINE_OPTIONS_UNPARSEABLE',
+        severity: 'warning',
+        fieldPath: 'options',
+        message: 'The mapped inline options JSON does not contain an option array or object.',
+        suggestedResolution: 'Review the inline option shape in the local mapping profile.',
+        evidenceReference,
+      },
+    };
+  const correct = normalizeText(rawCorrectAnswer ?? '');
+  const options = entries.map((entry, index) => {
+    const object =
+      entry !== null && typeof entry === 'object' ? (entry as Record<string, unknown>) : null;
+    const stringField = (...names: string[]): string | null => {
+      for (const name of names) {
+        const value = object?.[name];
+        if (typeof value === 'string' || typeof value === 'number') return String(value);
+      }
+      return null;
+    };
+    const label = normalizeText(
+      stringField('label', 'key', 'letter') ?? String.fromCharCode(65 + index),
+    );
+    const html = stringField('textHtml', 'html', 'markup');
+    const text =
+      object === null
+        ? String(entry)
+        : stringField('textPlain', 'text', 'value', 'answer', 'option');
+    const id = stringField('id', 'optionId', 'answerId');
+    const explicitCorrect = object?.isCorrect ?? object?.correct;
+    const correctByValue =
+      correct.length > 0 &&
+      [label, id, text].some((value) => value !== null && normalizeText(value) === correct);
+    const correctIndex = /^\d+$/u.test(correct) ? Number(correct) : null;
+    const correctByIndex =
+      correctIndex !== null &&
+      (correctIndex === 0 ? index === 0 : correctIndex >= 1 && index === correctIndex - 1);
+    return {
+      label,
+      textHtml: html,
+      textPlain: normalizeText(text ?? (html === null ? '' : htmlToPlainText(html))),
+      isCorrect:
+        explicitCorrect === true ||
+        explicitCorrect === 1 ||
+        (typeof explicitCorrect === 'string' && truthyDatabaseValue(explicitCorrect)) ||
+        correctByValue ||
+        correctByIndex,
+      explanationHtml: stringField('explanationHtml', 'rationaleHtml'),
+      explanationText: stringField('explanationText', 'explanation', 'rationale'),
+    };
+  });
+  return { options, warning: null };
 }
 
 function ensurePathInside(root: string, relativePath: string): string {
@@ -110,7 +215,7 @@ export async function probeLocalPackage(
     totals: {
       files: files.length,
       sqlite: files.filter((file) => file.kind === 'sqlite').length,
-      archives: files.filter((file) => file.kind === 'zip').length,
+      archives: files.filter((file) => ['zip', 'archive'].includes(file.kind)).length,
       json: files.filter((file) => file.kind === 'json').length,
       media: files.filter(isMediaFile).length,
       checksums: files.filter((file) => file.kind === 'md5').length,
@@ -159,11 +264,16 @@ function mappedQuestionColumns(profile: LocalMappingProfile): string[] {
     profile.question.explanationHtmlColumn,
     profile.question.explanationTextColumn,
     ...profile.question.mediaReferenceColumns,
+    profile.question.inlineOptionsColumn,
+    profile.question.inlineCorrectAnswerColumn,
     profile.question.subjectColumn,
     profile.question.systemColumn,
     profile.question.topicColumn,
     profile.question.bankIdColumn,
-  ].filter((value, index, values): value is string => value !== null && values.indexOf(value) === index);
+  ].filter(
+    (value, index, values): value is string =>
+      value !== null && values.indexOf(value) === index,
+  );
 }
 
 function selectColumns(columns: readonly string[]): string {
@@ -182,7 +292,7 @@ function relatedRows(
     .prepare(
       `SELECT * FROM ${quoteIdentifier(table)} WHERE ${quoteIdentifier(questionIdColumn)} = ?${order}`,
     )
-    .all(questionId) as SqliteRow[];
+    .all(questionId);
 }
 
 async function buildRecord(input: {
@@ -237,36 +347,50 @@ async function buildRecord(input: {
       }
     }
   }
-  const options = profile.options === null
-    ? []
-    : relatedRows(
-        database,
-        profile.options.table,
-        profile.options.questionIdColumn,
-        questionId,
-        profile.options.orderColumn,
-      ).map((optionRow, index) => {
-        const html = valueToString(optionRow[profile.options!.htmlColumn ?? '']);
-        const text = valueToString(optionRow[profile.options!.textColumn ?? '']);
-        const explanationHtml = valueToString(
-          optionRow[profile.options!.explanationHtmlColumn ?? ''],
-        );
-        const explanationText = valueToString(
-          optionRow[profile.options!.explanationTextColumn ?? ''],
-        );
-        return {
-          label:
-            normalizeText(valueToString(optionRow[profile.options!.labelColumn ?? '']) ?? '') ||
-            String.fromCharCode(65 + index),
-          textHtml: html,
-          textPlain: normalizeText(text ?? (html === null ? '' : htmlToPlainText(html))),
-          isCorrect: truthyDatabaseValue(optionRow[profile.options!.correctColumn ?? '']),
-          explanationHtml,
-          explanationText:
-            explanationText === null ? (explanationHtml === null ? null : htmlToPlainText(explanationHtml)) : normalizeText(explanationText),
-        };
-      });
-  const resolutions: MediaResolution[] = mediaReferences.map((reference) => input.mediaIndex.resolve(reference));
+  const evidenceReference = `${profile.databasePath}#${profile.question.table}:${safeFilePart(questionId)}`;
+  const inlineOptions = parseInlineOptions(
+    valueToString(row[profile.question.inlineOptionsColumn ?? '']),
+    valueToString(row[profile.question.inlineCorrectAnswerColumn ?? '']),
+    evidenceReference,
+  );
+  const options =
+    profile.options === null
+      ? inlineOptions.options
+      : relatedRows(
+          database,
+          profile.options.table,
+          profile.options.questionIdColumn,
+          questionId,
+          profile.options.orderColumn,
+        ).map((optionRow, index) => {
+          const html = valueToString(optionRow[profile.options!.htmlColumn ?? '']);
+          const text = valueToString(optionRow[profile.options!.textColumn ?? '']);
+          const explanationHtml = valueToString(
+            optionRow[profile.options!.explanationHtmlColumn ?? ''],
+          );
+          const explanationText = valueToString(
+            optionRow[profile.options!.explanationTextColumn ?? ''],
+          );
+          return {
+            label:
+              normalizeText(
+                valueToString(optionRow[profile.options!.labelColumn ?? '']) ?? '',
+              ) || String.fromCharCode(65 + index),
+            textHtml: html,
+            textPlain: normalizeText(text ?? (html === null ? '' : htmlToPlainText(html))),
+            isCorrect: truthyDatabaseValue(optionRow[profile.options!.correctColumn ?? '']),
+            explanationHtml,
+            explanationText:
+              explanationText === null
+                ? explanationHtml === null
+                  ? null
+                  : htmlToPlainText(explanationHtml)
+                : normalizeText(explanationText),
+          };
+        });
+  const resolutions: MediaResolution[] = mediaReferences.map((reference) =>
+    input.mediaIndex.resolve(reference),
+  );
   const media = [];
   for (const [index, resolution] of resolutions.entries()) {
     if (resolution.status === 'resolved' && input.mediaOutputDirectory !== null) {
@@ -301,10 +425,15 @@ async function buildRecord(input: {
   const stemText = normalizeText(
     inlineStemText ?? (stemHtml === null ? '' : htmlToPlainText(stemHtml)),
   );
-  const explanationHtml = explanationHtmlParts.length === 0 ? null : explanationHtmlParts.join('\n');
+  const explanationHtml =
+    explanationHtmlParts.length === 0 ? null : explanationHtmlParts.join('\n');
+  const derivedExplanationParts = explanationHtmlParts
+    .map((html) => normalizeText(htmlToPlainText(html)))
+    .filter((value) => value.length > 0);
   const explanationText = normalizeText(
-    explanationTextParts.join('\n') ||
-      (explanationHtml === null ? '' : htmlToPlainText(explanationHtml)),
+    [...explanationTextParts, ...derivedExplanationParts]
+      .filter((value, index, values) => values.indexOf(value) === index)
+      .join('\n'),
   );
   const baseRecord: NormalizedQuestion = {
     schemaVersion: '1.0.0',
@@ -343,9 +472,7 @@ async function buildRecord(input: {
         'content.explanationText': 'local',
         media: 'local',
       },
-      evidencePaths: [
-        `${profile.databasePath}#${profile.question.table}:${safeFilePart(questionId)}`,
-      ],
+      evidencePaths: [evidenceReference],
       selectorProfileVersion: profile.version,
       fallbackReason: null,
       fallbackFields: [],
@@ -355,14 +482,19 @@ async function buildRecord(input: {
     questionType: 'single-best-answer',
   };
   const validated = validateQuestion(baseRecord, {
-    requireOptions: profile.options !== null,
-    requireCorrectAnswer: profile.options?.correctColumn !== null && profile.options !== null,
+    requireOptions: profile.options !== null || profile.question.inlineOptionsColumn !== null,
+    requireCorrectAnswer:
+      (profile.options !== null && profile.options.correctColumn !== null) ||
+      profile.question.inlineCorrectAnswerColumn !== null,
   }).question;
   const resolutionWarnings = resolutions.flatMap((resolution): ValidationIssue[] => {
     if (resolution.status === 'resolved') return [];
     return [
       {
-        code: resolution.status === 'ambiguous' ? 'MEDIA_REFERENCE_AMBIGUOUS' : 'MEDIA_REFERENCE_UNRESOLVED',
+        code:
+          resolution.status === 'ambiguous'
+            ? 'MEDIA_REFERENCE_AMBIGUOUS'
+            : 'MEDIA_REFERENCE_UNRESOLVED',
         severity: 'warning',
         fieldPath: 'media',
         message:
@@ -376,7 +508,11 @@ async function buildRecord(input: {
     ];
   });
   validated.validation.warnings.push(...resolutionWarnings);
-  if (resolutionWarnings.length > 0 && validated.validation.status === 'valid')
+  if (inlineOptions.warning !== null) validated.validation.warnings.push(inlineOptions.warning);
+  if (
+    (resolutionWarnings.length > 0 || inlineOptions.warning !== null) &&
+    validated.validation.status === 'valid'
+  )
     validated.validation.status = 'needs-review';
   return {
     record: validated,
@@ -497,6 +633,7 @@ export async function runLocalPilot(
   const pilotRecordsPath = join(outputDirectory, 'pilot-50.jsonl');
   const reviewPackagePath = join(outputDirectory, 'source-versus-record-review.jsonl');
   const metricsPath = join(outputDirectory, 'pilot-metrics.json');
+  const checkpointPath = join(outputDirectory, 'pilot-checkpoint.json');
   await mkdir(outputDirectory, { recursive: true });
   try {
     const total = reader.count();
@@ -506,17 +643,35 @@ export async function runLocalPilot(
     const offsets = stratifiedOffsets(total, 50);
     const records: ExtractedRecord[] = [];
     const durations: number[] = [];
+    await Promise.all([
+      writeJsonlAtomic(pilotRecordsPath, []),
+      writeJsonlAtomic(reviewPackagePath, []),
+    ]);
+    const checkpointStore = new CheckpointStore(checkpointPath);
+    const pilotSnapshot = initialBulk(offsets.length);
     for (const offset of offsets) {
       const started = performance.now();
       const extracted = await reader.atOffset(offset);
-      if (extracted !== null) records.push(extracted);
+      if (extracted !== null) {
+        records.push(extracted);
+        await Promise.all([
+          appendJsonlRecord(pilotRecordsPath, extracted.record),
+          appendJsonlRecord(reviewPackagePath, extracted),
+        ]);
+        pilotSnapshot.completed += 1;
+        if (extracted.record.validation.status === 'valid') pilotSnapshot.valid += 1;
+        else if (extracted.record.validation.status === 'needs-review')
+          pilotSnapshot.needsReview += 1;
+        else pilotSnapshot.failed += 1;
+        pilotSnapshot.lastCheckpoint = extracted.record.source.questionId;
+        await checkpointStore.save(pilotSnapshot);
+      }
       durations.push((performance.now() - started) / 1000);
     }
-    await writeJsonlAtomic(
-      pilotRecordsPath,
-      records.map((entry) => entry.record),
-    );
-    await writeJsonlAtomic(reviewPackagePath, records);
+    pilotSnapshot.status = 'completed';
+    pilotSnapshot.activeWorkers = 0;
+    await checkpointStore.save(pilotSnapshot);
+    const verifiedCheckpoint = await checkpointStore.load();
     const sourceIds = new Set<string>();
     const hashes = new Set<string>();
     let duplicateSourceIds = 0;
@@ -536,7 +691,8 @@ export async function runLocalPilot(
           record.validation.status !== 'invalid',
       ).length,
       valid: records.filter(({ record }) => record.validation.status === 'valid').length,
-      needsReview: records.filter(({ record }) => record.validation.status === 'needs-review').length,
+      needsReview: records.filter(({ record }) => record.validation.status === 'needs-review')
+        .length,
       invalid: records.filter(({ record }) => record.validation.status === 'invalid').length,
       missingExplanations: records.filter(
         ({ record }) => record.content.explanationStatus !== 'present',
@@ -570,12 +726,18 @@ export async function runLocalPilot(
     const gate = evaluatePilotGate({
       metrics: baseMetrics,
       correctAnswerReliable:
-        profile.options === null || profile.options.correctColumn !== null,
-      failuresUnderstood: true,
-      retryPathsDocumented: true,
+        profile.options !== null
+          ? profile.options.correctColumn !== null
+          : profile.question.inlineOptionsColumn === null ||
+            profile.question.inlineCorrectAnswerColumn !== null,
+      failuresUnderstood: baseMetrics.invalid === 0,
+      retryPathsDocumented: baseMetrics.invalid === 0,
       silentTruncationDetected: baseMetrics.truncationWarnings > 0,
-      resumeVerified: duplicateSourceIds === 0,
-      mediaTrackingVerified: true,
+      resumeVerified:
+        verifiedCheckpoint?.status === 'completed' &&
+        verifiedCheckpoint.completed === records.length &&
+        duplicateSourceIds === 0,
+      mediaTrackingVerified: baseMetrics.missingMedia === 0,
       hashingVerified: duplicateHashes === 0,
     });
     const metrics = { ...baseMetrics, accepted: gate.accepted, reasons: gate.reasons };
@@ -597,7 +759,8 @@ export async function runLocalOneQuestion(
   const reader = new LocalQuestionReader(profile, new MediaIndex(files), outputDirectory);
   try {
     const extracted = await reader.atOffset(0);
-    if (extracted === null) throw new Error('The approved mapping produced no question records.');
+    if (extracted === null)
+      throw new Error('The approved mapping produced no question records.');
     const path = join(outputDirectory, 'one-question.jsonl');
     await writeJsonlAtomic(path, [extracted.record]);
     await writeJson(join(outputDirectory, 'one-question-source-comparison.json'), extracted);
@@ -607,34 +770,39 @@ export async function runLocalOneQuestion(
   }
 }
 
-type OutputIndex = { ids: Set<string>; hashes: Set<string>; records: number };
+type OutputIndex = {
+  ids: Set<string>;
+  hashes: Set<string>;
+  records: number;
+  failures: number;
+  questions: NormalizedQuestion[];
+};
 
 async function readOutputIndex(paths: readonly string[]): Promise<OutputIndex> {
   const ids = new Set<string>();
   const hashes = new Set<string>();
   let records = 0;
+  let failures = 0;
+  const questions: NormalizedQuestion[] = [];
   for (const path of paths) {
-    const stream = createReadStream(path, { encoding: 'utf8' });
-    stream.on('error', () => undefined);
-    const reader = createInterface({ input: stream, crlfDelay: Infinity });
-    try {
-      for await (const line of reader) {
-        if (line.trim().length === 0) continue;
-        try {
-          const value = JSON.parse(line) as { source?: { questionId?: unknown; contentHash?: unknown } };
-          if (typeof value.source?.questionId === 'string') ids.add(value.source.questionId);
-          if (typeof value.source?.contentHash === 'string') hashes.add(value.source.contentHash);
-          records += 1;
-        } catch {
-          // A torn final line is ignored; subsequent appends remain independently valid JSONL.
-        }
+    const recovered = await recoverJsonl(path);
+    for (const value of recovered.records) {
+      const record = value as {
+        questionId?: unknown;
+        source?: { questionId?: unknown; contentHash?: unknown };
+      };
+      if (typeof record.source?.questionId === 'string') ids.add(record.source.questionId);
+      else if (typeof record.questionId === 'string') {
+        ids.add(record.questionId);
+        failures += 1;
       }
-    } catch (cause) {
-      const code = cause !== null && typeof cause === 'object' && 'code' in cause ? cause.code : null;
-      if (code !== 'ENOENT') throw cause;
+      if (typeof record.source?.contentHash === 'string') hashes.add(record.source.contentHash);
+      const parsed = normalizedQuestionSchema.safeParse(value);
+      if (parsed.success) questions.push(parsed.data);
+      records += 1;
     }
   }
-  return { ids, hashes, records };
+  return { ids, hashes, records, failures, questions };
 }
 
 function initialBulk(total: number): BulkSnapshot {
@@ -672,10 +840,13 @@ function emptyReport(): ValidationReport {
 
 function addToReport(report: ValidationReport, record: NormalizedQuestion): void {
   report.totals.records += 1;
-  report.totals[record.validation.status === 'needs-review' ? 'needsReview' : record.validation.status] += 1;
+  report.totals[
+    record.validation.status === 'needs-review' ? 'needsReview' : record.validation.status
+  ] += 1;
   report.totals.warnings += record.validation.warnings.length;
   report.totals.errors += record.validation.errors.length;
-  if (record.media.some((media) => media.status !== 'available')) report.totals.missingMedia += 1;
+  if (record.media.some((media) => media.status !== 'available'))
+    report.totals.missingMedia += 1;
   for (const issue of [...record.validation.errors, ...record.validation.warnings])
     report.issueCounts[issue.code] = (report.issueCounts[issue.code] ?? 0) + 1;
 }
@@ -684,32 +855,60 @@ export async function runLocalExport(input: {
   profile: LocalMappingProfile;
   outputDirectory: string;
   pilotMetricsPath: string;
+  control?: {
+    requestedState: () => 'running' | 'paused' | 'stopped';
+    onCheckpoint?: (snapshot: BulkSnapshot) => Promise<void> | void;
+  };
 }): Promise<LocalExportResult> {
   const profile = localMappingProfileSchema.parse(input.profile);
   assertApprovedMapping(profile);
   assertOutputOutsideSource(profile.sourceRoot, input.outputDirectory);
-  const pilotMetrics = JSON.parse(await readFile(input.pilotMetricsPath, 'utf8')) as PilotMetrics;
-  if (pilotMetrics.accepted !== true)
-    throw new Error('Bulk export remains locked until the one-question review and 50-question pilot gate pass.');
+  const pilotMetrics = pilotMetricsSchema.parse(
+    JSON.parse(await readFile(input.pilotMetricsPath, 'utf8')),
+  );
+  if (!pilotMetrics.accepted)
+    throw new Error(
+      'Bulk export remains locked until the one-question review and 50-question pilot gate pass.',
+    );
   const output = resolve(input.outputDirectory);
   const questionsPath = join(output, 'questions.jsonl');
   const reviewPath = join(output, 'needs-review.jsonl');
   const failuresPath = join(output, 'failures.jsonl');
   const checkpointPath = join(output, 'checkpoints', 'local-export.json');
-  await Promise.all([mkdir(output, { recursive: true }), mkdir(join(output, 'media'), { recursive: true })]);
-  const existing = await readOutputIndex([questionsPath, reviewPath]);
+  await Promise.all([
+    mkdir(output, { recursive: true }),
+    mkdir(join(output, 'media'), { recursive: true }),
+  ]);
+  const existing = await readOutputIndex([questionsPath, reviewPath, failuresPath]);
   const files = await scanLocalPackage(profile.sourceRoot);
   const reader = new LocalQuestionReader(profile, new MediaIndex(files), output);
   const total = reader.count();
   const checkpointStore = new CheckpointStore(checkpointPath);
   const priorCheckpoint = await checkpointStore.load();
-  const snapshot = priorCheckpoint ?? initialBulk(total);
+  const snapshot = priorCheckpoint ?? {
+    ...initialBulk(total),
+    completed: existing.records,
+    valid: existing.questions.filter((record) => record.validation.status === 'valid').length,
+    needsReview: existing.questions.filter(
+      (record) => record.validation.status === 'needs-review',
+    ).length,
+    failed: existing.failures,
+  };
   snapshot.status = 'running';
   snapshot.activeWorkers = 1;
+  await input.control?.onCheckpoint?.(structuredClone(snapshot));
   const report = emptyReport();
-  let failed = 0;
+  for (const record of existing.questions) addToReport(report, record);
+  let failed = existing.failures;
+  let processedThisRun = 0;
+  let finalStatus: LocalExportResult['status'] = 'completed';
   try {
     for await (const extracted of reader.records()) {
+      const requestedState = input.control?.requestedState() ?? 'running';
+      if (requestedState !== 'running') {
+        finalStatus = requestedState;
+        break;
+      }
       const { record } = extracted;
       if (existing.ids.has(record.source.questionId)) continue;
       if (existing.hashes.has(record.source.contentHash)) {
@@ -725,8 +924,10 @@ export async function runLocalExport(input: {
         report.totals.duplicateHashes += 1;
       }
       try {
-        if (record.validation.status === 'valid') await appendJsonlRecord(questionsPath, record);
-        else if (record.validation.status === 'needs-review') await appendJsonlRecord(reviewPath, record);
+        if (record.validation.status === 'valid')
+          await appendJsonlRecord(questionsPath, record);
+        else if (record.validation.status === 'needs-review')
+          await appendJsonlRecord(reviewPath, record);
         else {
           failed += 1;
           await appendJsonlRecord(failuresPath, {
@@ -741,27 +942,31 @@ export async function runLocalExport(input: {
         existing.ids.add(record.source.questionId);
         existing.hashes.add(record.source.contentHash);
         addToReport(report, record);
+        processedThisRun += 1;
         snapshot.completed += 1;
         if (record.validation.status === 'valid') snapshot.valid += 1;
         else if (record.validation.status === 'needs-review') snapshot.needsReview += 1;
         else snapshot.failed += 1;
         snapshot.lastCheckpoint = record.source.questionId;
         await checkpointStore.save(snapshot);
+        await input.control?.onCheckpoint?.(structuredClone(snapshot));
       } catch (cause) {
         failed += 1;
         await appendJsonlRecord(failuresPath, {
           questionId: record.source.questionId || null,
           code: 'LOCAL_RECORD_EXPORT_FAILED',
-          message: cause instanceof Error ? cause.message.slice(0, 500) : String(cause).slice(0, 500),
+          message:
+            cause instanceof Error ? cause.message.slice(0, 500) : String(cause).slice(0, 500),
           evidencePaths: record.provenance.evidencePaths,
           timestamp: new Date().toISOString(),
         });
       }
     }
-    snapshot.status = 'completed';
+    snapshot.status = finalStatus === 'completed' ? 'completed' : 'paused';
     snapshot.activeWorkers = 0;
-    snapshot.estimatedSecondsRemaining = 0;
+    snapshot.estimatedSecondsRemaining = finalStatus === 'completed' ? 0 : null;
     await checkpointStore.save(snapshot);
+    await input.control?.onCheckpoint?.(structuredClone(snapshot));
     report.generatedAt = new Date().toISOString();
     const validationJson = join(output, 'validation-report.json');
     const validationHtml = join(output, 'validation-report.html');
@@ -786,7 +991,7 @@ export async function runLocalExport(input: {
       writeJson(summaryPath, {
         generatedAt: new Date().toISOString(),
         totalSourceRows: total,
-        processedThisRun: report.totals.records,
+        processedThisRun,
         valid: report.totals.valid,
         needsReview: report.totals.needsReview,
         failed,
@@ -810,6 +1015,7 @@ export async function runLocalExport(input: {
       needsReview: report.totals.needsReview,
       failed,
       resumed: priorCheckpoint !== null || existing.records > 0,
+      status: finalStatus,
     };
   } finally {
     reader.close();
@@ -825,7 +1031,12 @@ export function mappingProfileFingerprint(profile: LocalMappingProfile): string 
 }
 
 export function defaultProbeOutput(sourceRoot: string): string {
-  return resolve(dirname(sourceRoot), '..', 'local-output', `${safeFilePart(basename(sourceRoot))}-probe`);
+  return resolve(
+    dirname(sourceRoot),
+    '..',
+    'local-output',
+    `${safeFilePart(basename(sourceRoot))}-probe`,
+  );
 }
 
 export function createMappingProfileFilename(profile: LocalMappingProfile): string {

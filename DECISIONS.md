@@ -23,3 +23,7 @@ Electron safeStorage is used when available because it delegates key protection 
 ## ADR-006: Fixture-only staging publication
 
 Exports may include a staging-import package for integration tests, but no production import connector is shipped. This preserves the review boundary until a target system, authorization, and API contract are explicitly defined.
+
+## ADR-007: Offline local package is a first-class route
+
+A complete operator-authorized copied package bypasses the Android stack. STEPWISE probes file/database metadata without content sampling, requires explicit mapping approval, persists the approved profile, proves one record, and enforces an exactly-50 pilot before checkpointed export. The UI is the primary control surface; CLI entry points exist only for testing and recovery. This route has no network or AI dependency and never writes to the selected source.

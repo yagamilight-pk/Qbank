@@ -3,6 +3,7 @@ import { z } from 'zod';
 export const detectedFileKindSchema = z.enum([
   'sqlite',
   'zip',
+  'archive',
   'json',
   'jpeg',
   'png',
@@ -100,6 +101,56 @@ export const sqliteDatabaseReportSchema = z.object({
 });
 export type SqliteDatabaseReport = z.infer<typeof sqliteDatabaseReportSchema>;
 
+export const relatedTextMappingSchema = z.object({
+  table: z.string().min(1),
+  questionIdColumn: z.string().min(1),
+  htmlColumn: z.string().nullable().default(null),
+  textColumn: z.string().nullable().default(null),
+  orderColumn: z.string().nullable().default(null),
+});
+
+export const relatedMediaMappingSchema = z.object({
+  table: z.string().min(1),
+  questionIdColumn: z.string().min(1),
+  referenceColumn: z.string().min(1),
+  mediaIdColumn: z.string().nullable().default(null),
+  orderColumn: z.string().nullable().default(null),
+});
+
+export const relatedOptionMappingSchema = z.object({
+  table: z.string().min(1),
+  questionIdColumn: z.string().min(1),
+  labelColumn: z.string().nullable().default(null),
+  htmlColumn: z.string().nullable().default(null),
+  textColumn: z.string().nullable().default(null),
+  correctColumn: z.string().nullable().default(null),
+  explanationHtmlColumn: z.string().nullable().default(null),
+  explanationTextColumn: z.string().nullable().default(null),
+  orderColumn: z.string().nullable().default(null),
+});
+
+export const localMappingDefinitionSchema = z.object({
+  question: z.object({
+    table: z.string().min(1),
+    idColumn: z.string().min(1),
+    stemHtmlColumn: z.string().nullable().default(null),
+    stemTextColumn: z.string().nullable().default(null),
+    explanationHtmlColumn: z.string().nullable().default(null),
+    explanationTextColumn: z.string().nullable().default(null),
+    mediaReferenceColumns: z.array(z.string()).default([]),
+    inlineOptionsColumn: z.string().nullable().default(null),
+    inlineCorrectAnswerColumn: z.string().nullable().default(null),
+    subjectColumn: z.string().nullable().default(null),
+    systemColumn: z.string().nullable().default(null),
+    topicColumn: z.string().nullable().default(null),
+    bankIdColumn: z.string().nullable().default(null),
+  }),
+  explanations: z.array(relatedTextMappingSchema).default([]),
+  media: z.array(relatedMediaMappingSchema).default([]),
+  options: relatedOptionMappingSchema.nullable().default(null),
+});
+export type LocalMappingDefinition = z.infer<typeof localMappingDefinitionSchema>;
+
 export const mappingCandidateSchema = z.object({
   id: z.string().min(1),
   databasePath: z.string().min(1),
@@ -114,39 +165,12 @@ export const mappingCandidateSchema = z.object({
   correctAnswerColumn: z.string().nullable(),
   taxonomyColumns: z.array(z.string()),
   bankIdColumn: z.string().nullable(),
+  proposedMapping: localMappingDefinitionSchema,
   confidence: z.number().min(0).max(1),
   ambiguityReasons: z.array(z.string()),
   approvalRequired: z.literal(true),
 });
 export type MappingCandidate = z.infer<typeof mappingCandidateSchema>;
-
-const relatedTextMappingSchema = z.object({
-  table: z.string().min(1),
-  questionIdColumn: z.string().min(1),
-  htmlColumn: z.string().nullable().default(null),
-  textColumn: z.string().nullable().default(null),
-  orderColumn: z.string().nullable().default(null),
-});
-
-const relatedMediaMappingSchema = z.object({
-  table: z.string().min(1),
-  questionIdColumn: z.string().min(1),
-  referenceColumn: z.string().min(1),
-  mediaIdColumn: z.string().nullable().default(null),
-  orderColumn: z.string().nullable().default(null),
-});
-
-const relatedOptionMappingSchema = z.object({
-  table: z.string().min(1),
-  questionIdColumn: z.string().min(1),
-  labelColumn: z.string().nullable().default(null),
-  htmlColumn: z.string().nullable().default(null),
-  textColumn: z.string().nullable().default(null),
-  correctColumn: z.string().nullable().default(null),
-  explanationHtmlColumn: z.string().nullable().default(null),
-  explanationTextColumn: z.string().nullable().default(null),
-  orderColumn: z.string().nullable().default(null),
-});
 
 export const localMappingProfileSchema = z.object({
   schemaVersion: z.literal('1.0.0'),
@@ -156,22 +180,7 @@ export const localMappingProfileSchema = z.object({
   databasePath: z.string().min(1),
   provider: z.string().min(1),
   bank: z.string().min(1),
-  question: z.object({
-    table: z.string().min(1),
-    idColumn: z.string().min(1),
-    stemHtmlColumn: z.string().nullable().default(null),
-    stemTextColumn: z.string().nullable().default(null),
-    explanationHtmlColumn: z.string().nullable().default(null),
-    explanationTextColumn: z.string().nullable().default(null),
-    mediaReferenceColumns: z.array(z.string()).default([]),
-    subjectColumn: z.string().nullable().default(null),
-    systemColumn: z.string().nullable().default(null),
-    topicColumn: z.string().nullable().default(null),
-    bankIdColumn: z.string().nullable().default(null),
-  }),
-  explanations: z.array(relatedTextMappingSchema).default([]),
-  media: z.array(relatedMediaMappingSchema).default([]),
-  options: relatedOptionMappingSchema.nullable().default(null),
+  ...localMappingDefinitionSchema.shape,
   approvedCandidateId: z.string().min(1),
   approvedBy: z.string().min(1),
   approvedAt: z.iso.datetime({ offset: true }),
@@ -227,4 +236,5 @@ export type LocalExportResult = {
   needsReview: number;
   failed: number;
   resumed: boolean;
+  status: 'completed' | 'paused' | 'stopped';
 };

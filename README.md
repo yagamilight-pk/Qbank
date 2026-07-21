@@ -1,6 +1,6 @@
 # STEPWISE QBank Extractor
 
-STEPWISE is a Windows-first Electron desktop application for extracting authorized Android question-bank content into auditable, validated JSONL. It keeps reconnaissance, extraction, validation, review, and staging-only publication separate so an operator can see exactly what happened and why.
+STEPWISE is a Windows-first Electron desktop application for extracting an authorized copied local question-bank package, or an authorized Android application when needed, into auditable, validated JSONL. The complete local-package route is standalone and offline at runtime: it does not require Codex/OpenAI, PowerShell, Android tooling, OCR, or a network connection.
 
 ## Cross-account handoff
 
@@ -37,6 +37,20 @@ Create a Mock project from Projects, then follow the Gate Rail:
 
 Mock data is visually marked throughout the UI and is never presented as live extracted output.
 
+## Local package mode
+
+The normal local workflow is entirely button-driven in the desktop UI:
+
+1. Create or open a project and choose **Local package**.
+2. Select the copied, authorized source folder. STEPWISE scans it without modifying it and opens SQLite databases read-only with `query_only` enabled.
+3. Run the metadata-only probe. The report contains paths, signatures, counts, tables, columns, keys, and indexes, but no question stems or explanations.
+4. Review and explicitly approve the complete table/column/join mapping. The approved profile is persisted in the project workspace and restored after restart.
+5. Run one question, compare the normalized record with its source, and approve it.
+6. Run the exactly-50-question pilot. Bulk remains locked unless the one-question approval and pilot gate both pass.
+7. Start, pause, stop, or resume the checkpointed export from the same page.
+
+When a local package is selected, Android-only workflow pages display **Not required for Local Package**. No ADB, Appium, emulator, WebView, OCR, AI, or network adapter is invoked by this route.
+
 ## Live mode
 
 Live projects require an authorized app and normal signed-in operator session. Select an installed package or APK only after confirmation. The live adapters use ADB, Appium/WebdriverIO, the normal WebView/native contexts, optional network observation, and reconnaissance-only JADX integration. OCR is disabled by default and cannot silently become a full-record method. Missing tools are reported as diagnostics rather than installed automatically.
@@ -46,7 +60,7 @@ Live projects require an authorized app and normal signed-in operator session. S
 ```powershell
 corepack pnpm dev             # Electron development shell
 corepack pnpm build           # Electron main/preload/renderer build
-corepack pnpm package:win     # Windows unpacked directory package
+corepack pnpm package:win     # Windows NSIS installer plus unpacked package
 corepack pnpm test            # Vitest unit/integration suite
 corepack pnpm test:ui         # Playwright renderer workflow test
 corepack pnpm lint
@@ -54,7 +68,17 @@ corepack pnpm typecheck
 corepack pnpm format:check
 ```
 
-The Windows package currently targets an unpacked `release/win-unpacked` directory for smoke testing. A signed installer, application icon set, and live-device verification require the operator's signing identity and authorized Android environment.
+The UI is the normal workflow. These recovery/testing commands remain available without being required by end users:
+
+```powershell
+corepack pnpm local:probe "D:\Qbank\local-input\imd-files"
+corepack pnpm local:pilot "D:\Qbank\local-input\imd-files" --bank nbme-3-8 --mapping <approved-profile.json>
+corepack pnpm local:export "D:\Qbank\local-input\imd-files" --bank nbme-3-8 --mapping <approved-profile.json>
+```
+
+Probe defaults to `D:\Qbank\local-output\imd-files-probe`. Pilot/export default to `D:\Qbank\local-output\<bank>`. Mapping approval is never inferred: pass `--mapping`, or place exactly one approved `mapping-profile*.json` in the bank output directory.
+
+Windows packaging emits `release/STEPWISE-QBank-Extractor-Setup-0.1.0-x64.exe` plus `release/win-unpacked`. To create the self-signed development build, set `STEPWISE_WINDOWS_CERTIFICATE_SHA1` to the installed `STEPWISE Development` certificate thumbprint before running `package:win`. No private key is stored in the repository. A publicly trusted release still requires a CA-issued code-signing identity.
 
 ## Troubleshooting
 

@@ -30,6 +30,14 @@ describe('JSONL recovery and checkpoints', () => {
     expect(recovered).toEqual({ records: [{ id: 1 }], discardedLines: 1 });
     expect(await readFile(path, 'utf8')).toBe('{"id":1}\n');
   });
+
+  it('refuses to hide corruption in the middle of a JSONL stream', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'stepwise-test-'));
+    roots.push(root);
+    const path = join(root, 'worker.jsonl');
+    await writeFile(path, '{"id":1}\nnot-json\n{"id":2}\n', 'utf8');
+    await expect(recoverJsonl(path)).rejects.toThrow(/line 2/u);
+  });
 });
 
 describe('retry and partition safety', () => {

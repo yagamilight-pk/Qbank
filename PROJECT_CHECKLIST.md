@@ -4,7 +4,7 @@ This is the durable product/build handoff for STEPWISE QBank Extractor. It compl
 
 ## What we are building
 
-A production-quality Windows Electron desktop application that converts an operator-authorized Android question-bank extraction workflow into a safe, auditable pipeline. The application inventories the environment, manages an authorized emulator/device and normal app session, captures reconnaissance evidence, chooses the highest-priority permitted extraction method, proves one complete question, enforces an exactly-50-question pilot gate, runs checkpointed bulk extraction, supports evidence-based review, and exports validated JSONL plus an optional staging-only package.
+A production-quality Windows Electron desktop application that converts an operator-authorized copied local package or Android question-bank workflow into a safe, auditable pipeline. A complete local package is the preferred standalone route and bypasses Android, network, and OCR stages.
 
 The extraction priority is fixed: accessible local package/database → authenticated structured API → WebView DOM → native Appium hierarchy → OCR fallback. OCR is disabled by default and always review-bound. The application never bypasses authentication, TLS pinning, subscriptions, licensing, or device security; never roots or patches APKs; never reconstructs unavailable content; never sends content to third-party AI; and never writes directly to production.
 
@@ -15,6 +15,7 @@ The extraction priority is fixed: accessible local package/database → authenti
 - Zod schemas, built-in `node:sqlite`, Pino, WebdriverIO/Appium, Vitest, Playwright, ESLint, Prettier.
 - Application: `apps/desktop`; reusable implementation packages: `packages/*`; end-to-end test: `tests/ui`.
 - Unpacked Windows artifact: `release/win-unpacked/STEPWISE QBank Extractor.exe`.
+- Assisted installer: `release/STEPWISE-QBank-Extractor-Setup-0.1.0-x64.exe`.
 
 ## Complete project checklist
 
@@ -72,6 +73,20 @@ The extraction priority is fixed: accessible local package/database → authenti
 - [x] Deterministically validate IDs, stems, options, correct-answer count, explanation/media status, screen state, HTML, OCR, encoding, method changes, duplicate IDs/content/stems, missing final option, and option-count anomalies.
 - [x] Attach stable error/warning code, severity, field path, message, resolution, and evidence reference.
 
+### 5A. Standalone local-package route
+
+- [x] Select the copied source folder through the desktop UI and mark Android stages not required.
+- [x] Detect SQLite, archive, manifest/checksum, unsupported-store, and extensionless media signatures without modifying the source.
+- [x] Open SQLite with read-only and query-only enforcement; test that mutations fail.
+- [x] Emit metadata/schema/count/key/index reports without logging question content.
+- [x] Propose inline and related-table mappings while requiring explicit editable operator approval and ambiguity justification.
+- [x] Persist the approved mapping and one-question approval in project workflow state for restart reuse.
+- [x] Normalize inline/row options, correct answers, explanations, taxonomy, and one-to-many media.
+- [x] Enforce one-question approval and an exactly-50 local pilot before bulk unlock.
+- [x] Support start/pause/stop/resume with per-record checkpoints, append-safe recovery, deduplication, and verified media copies.
+- [x] Expose the full normal workflow through typed UI buttons; retain CLI only for test/recovery.
+- [x] Keep the local route independent of Codex/OpenAI, AI APIs, network requests, Android, ADB, Appium, emulator, and OCR.
+
 ### 6. Pilot, bulk, failure, and media
 
 - [x] Synthetic one-question capture writes evidence and append-safe accepted JSONL after approval.
@@ -95,16 +110,19 @@ The extraction priority is fixed: accessible local package/database → authenti
 - [x] Pages for all required workflow areas: dashboard, projects, diagnostics, device, app setup, recon, method, selectors, capture, pilot, bulk, review, export, logs, settings.
 - [x] Keyboard focus styling, semantic controls/headings, status text, reduced-motion handling, responsive minimum window constraints.
 - [x] End-to-end browser test covers project, mock AVD/Appium, diagnostics, recon, method, selectors, one-question approval, pilot, bulk pause/resume, review, and staging export.
+- [x] A second end-to-end browser test covers folder selection, probe, mapping approval, one-question approval, local pilot, pause/resume export, completion, and Android-stage bypass.
 
 ### 9. Quality, build, and packaging
 
 - [x] Unit/integration tests for schemas, validation/hashing, method/screen/pilot gates, scroll merge, process redaction, ADB safety, checkpoint recovery, SQLite paths, network redaction, and export.
+- [x] Local tests cover source immutability, signatures, explicit/invalid mappings, inline and relational fields, ambiguous media, exactly-50 gating, torn-tail resume, and mid-stream corruption refusal.
 - [x] Formatting, ESLint, strict typecheck, and Vitest all pass.
 - [x] Renderer/electron-vite production build succeeds.
 - [x] Windows unpacked packaging succeeds using a dependency-free staged, fully bundled app.
 - [x] Packaged executable remains alive in an eight-second smoke launch with normal Electron mode.
 - [x] Generate a STEPWISE placeholder icon, embed it in the packaged executable, extract it from the final artifact, and visually verify it.
-- [ ] Produce/sign an installer with the operator's real signing identity. **External credential required; current deliverable is unpacked.**
+- [x] Produce a self-signed development NSIS installer, verify its signer/thumbprint, install it silently, launch the installed app for eight seconds, uninstall it, and remove the temporary installation.
+- [ ] Replace the development signature with a publicly trusted CA-issued identity for external distribution. **External credential required.**
 - [ ] Live installer/device smoke test in the authorized target environment. **External environment required.**
 
 ## Definition of completion for this environment

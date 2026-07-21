@@ -1,5 +1,6 @@
 # Dependencies and generated application output
 node_modules/
+.pnpm-store/
 dist/
 out/
 release/
@@ -30,6 +31,10 @@ logs/
 *.har
 *.apk
 *.aab
+*.pfx
+*.p12
+*.pvk
+*.cer
 *.sqlite
 *.sqlite3
 *.db

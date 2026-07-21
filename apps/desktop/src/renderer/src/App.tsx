@@ -15,6 +15,7 @@ import type {
   RuntimeAction,
   RuntimeTarget,
 } from '@stepwise/schemas';
+import type { LocalMappingDefinition, MappingCandidate } from '@stepwise/extraction-local';
 import type { StepwiseApi } from '../../shared/api';
 import { getBrowserMockApi } from './mockApi';
 
@@ -345,6 +346,36 @@ function Metric({
       <strong>{value}</strong>
       {note && <span className="metric-note">{note}</span>}
     </div>
+  );
+}
+
+function LocalPackageBypass({
+  eyebrow,
+  title,
+  detail,
+}: {
+  eyebrow: string;
+  title: string;
+  detail: string;
+}) {
+  return (
+    <>
+      <PageHeader
+        eyebrow={eyebrow}
+        title={title}
+        description={detail}
+        actions={<StatusPill status="ready" label="Local Package active" />}
+      />
+      <EmptyState
+        title="Not required for Local Package"
+        detail={detail}
+        action={
+          <span className="route-guidance">
+            Open <strong>Local Package</strong> to continue the active extraction workflow.
+          </span>
+        }
+      />
+    </>
   );
 }
 
@@ -898,6 +929,15 @@ function DiagnosticsPage({
     }
   };
   const grouped = snapshot.diagnostics;
+  if (project.validationConfiguration.androidStagesRequired === false) {
+    return (
+      <LocalPackageBypass
+        eyebrow="Prepare / environment"
+        title="Environment diagnostics"
+        detail="Android, ADB, Appium, emulator, and network diagnostics are outside the active local-package route. Continue in Local Package for source-folder and database checks."
+      />
+    );
+  }
   return (
     <>
       <PageHeader
@@ -991,8 +1031,15 @@ function DevicePage({ project, api }: { project: Project; api: StepwiseApi }) {
   if (project.validationConfiguration.androidStagesRequired === false) {
     return (
       <>
-        <PageHeader eyebrow="Prepare / Android control" title="Emulator & device" description="A complete authorized local package is selected, so Android, ADB, emulator, and device stages are not required for this extraction route." />
-        <EmptyState title="Not required for Local Package" detail="Continue in Local Package to probe metadata, approve the mapping, run the one-question test, and complete the pilot gate." />
+        <PageHeader
+          eyebrow="Prepare / Android control"
+          title="Emulator & device"
+          description="A complete authorized local package is selected, so Android, ADB, emulator, and device stages are not required for this extraction route."
+        />
+        <EmptyState
+          title="Not required for Local Package"
+          detail="Continue in Local Package to probe metadata, approve the mapping, run the one-question test, and complete the pilot gate."
+        />
       </>
     );
   }
@@ -1125,8 +1172,15 @@ function SetupPage({ project, api }: { project: Project; api: StepwiseApi }) {
   if (project.validationConfiguration.androidStagesRequired === false) {
     return (
       <>
-        <PageHeader eyebrow="Prepare / application" title="Application setup" description="Application, APK, Appium, and emulator setup are not required while the complete local-package route is active." />
-        <EmptyState title="Not required for Local Package" detail="The extractor reads only the selected copied package and makes no requests to the source application." />
+        <PageHeader
+          eyebrow="Prepare / application"
+          title="Application setup"
+          description="Application, APK, Appium, and emulator setup are not required while the complete local-package route is active."
+        />
+        <EmptyState
+          title="Not required for Local Package"
+          detail="The extractor reads only the selected copied package and makes no requests to the source application."
+        />
       </>
     );
   }
@@ -1244,6 +1298,15 @@ function ReconPage({ project, api }: { project: Project; api: StepwiseApi }) {
       setBusy(false);
     }
   };
+  if (project.validationConfiguration.androidStagesRequired === false) {
+    return (
+      <LocalPackageBypass
+        eyebrow="Prepare / discovery"
+        title="Reconnaissance"
+        detail="App contexts, WebView HTML, screenshots, and network reconnaissance are not used when the copied local package supplies the complete source database."
+      />
+    );
+  }
   const cards = [
     [
       'contexts',
@@ -1337,18 +1400,123 @@ function ReconPage({ project, api }: { project: Project; api: StepwiseApi }) {
   );
 }
 
+function LocalMappingCandidateEditor({
+  candidate,
+  busy,
+  onApprove,
+}: {
+  candidate: MappingCandidate;
+  busy: boolean;
+  onApprove: (
+    mapping: LocalMappingDefinition,
+    decisions: { decision: string; resolvedBy: string }[],
+  ) => void;
+}) {
+  const [mappingText, setMappingText] = useState(
+    JSON.stringify(candidate.proposedMapping, null, 2),
+  );
+  const [resolution, setResolution] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const approve = () => {
+    try {
+      const mapping = JSON.parse(mappingText) as LocalMappingDefinition;
+      setError(null);
+      onApprove(
+        mapping,
+        candidate.ambiguityReasons.map((decision) => ({
+          decision,
+          resolvedBy: resolution.trim(),
+        })),
+      );
+    } catch {
+      setError('The mapping definition is not valid JSON.');
+    }
+  };
+  return (
+    <div className="local-candidate">
+      <div>
+        <strong>{candidate.questionTable}</strong>
+        <span>
+          {candidate.databasePath} · {candidate.questionIdColumn} → {candidate.stemColumn} ·{' '}
+          {Math.round(candidate.confidence * 100)}% confidence
+        </span>
+      </div>
+      <details className="mapping-editor">
+        <summary>Review and edit complete mapping</summary>
+        <textarea
+          aria-label={`Mapping definition for ${candidate.questionTable}`}
+          spellCheck={false}
+          value={mappingText}
+          onChange={(event) => setMappingText(event.target.value)}
+        />
+        {candidate.ambiguityReasons.length > 0 && (
+          <div className="mapping-ambiguities">
+            <strong>Decisions requiring justification</strong>
+            <ul>
+              {candidate.ambiguityReasons.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
+            <label>
+              Resolution note
+              <textarea
+                aria-label={`Ambiguity resolution for ${candidate.questionTable}`}
+                value={resolution}
+                onChange={(event) => setResolution(event.target.value)}
+                placeholder="Explain why the edited table, column, and join mapping is correct."
+              />
+            </label>
+          </div>
+        )}
+        {error && <p className="field-error">{error}</p>}
+      </details>
+      <Button
+        variant="secondary"
+        onClick={approve}
+        disabled={
+          busy || (candidate.ambiguityReasons.length > 0 && resolution.trim().length < 8)
+        }
+      >
+        Approve reviewed mapping
+      </Button>
+    </div>
+  );
+}
+
 function LocalPage({ project, api }: { project: Project; api: StepwiseApi }) {
-  const [local, setLocal] = useState<Awaited<ReturnType<StepwiseApi['localPackageSnapshot']>> | null>(null);
+  const [local, setLocal] = useState<Awaited<
+    ReturnType<StepwiseApi['localPackageSnapshot']>
+  > | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const refresh = useCallback(async () => setLocal(await api.localPackageSnapshot(project.id)), [api, project.id]);
-  useEffect(() => { void refresh(); }, [refresh]);
+  const [error, setError] = useState<string | null>(null);
+  const refresh = useCallback(
+    async () => setLocal(await api.localPackageSnapshot(project.id)),
+    [api, project.id],
+  );
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+  useEffect(() => {
+    if (local?.bulk.status !== 'running') return;
+    const timer = window.setInterval(() => void refresh(), 400);
+    return () => window.clearInterval(timer);
+  }, [local?.bulk.status, refresh]);
   const run = async (name: string, operation: () => Promise<unknown>) => {
     setBusy(name);
-    try { await operation(); await refresh(); } finally { setBusy(null); }
+    setError(null);
+    try {
+      await operation();
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(null);
+    }
   };
   const probe = local?.probe;
   const approved = local?.mappingProfile !== null && local?.mappingProfile !== undefined;
   const oneQuestionReady = local?.oneQuestion !== null && local?.oneQuestion !== undefined;
+  const oneQuestionApproved = local?.oneQuestionApprovedAt != null;
   const pilotPassed = local?.pilot?.metrics.accepted === true;
   return (
     <>
@@ -1356,15 +1524,28 @@ function LocalPage({ project, api }: { project: Project; api: StepwiseApi }) {
         eyebrow="Prepare / local package"
         title="Local Package"
         description="Select an authorized offline folder, inspect metadata, approve one unambiguous mapping, prove one record, then run the exactly-50 pilot before any export."
-        actions={<StatusPill status="ready" label="Android / Appium not required" />}
+        actions={<StatusPill status="ready" label="Android / Appium / network not required" />}
       />
+      {error && (
+        <div className="error-banner" role="alert">
+          <Icon name="warning" size={17} />
+          <span>{error}</span>
+        </div>
+      )}
       <section className="panel local-package-banner">
         <div>
           <div className="panel-kicker">READ-ONLY SOURCE BOUNDARY</div>
           <h2>{local?.sourceRoot ?? 'No local folder selected'}</h2>
-          <p>SQLite, archives, manifests, checksums, and extensionless media are scanned without changing the source.</p>
+          <p>
+            SQLite, archives, manifests, checksums, and extensionless media are scanned without
+            changing the source.
+          </p>
         </div>
-        <Button icon="folder" onClick={() => void run('select', () => api.selectLocalFolder(project.id))} disabled={busy !== null}>
+        <Button
+          icon="folder"
+          onClick={() => void run('select', () => api.selectLocalFolder(project.id))}
+          disabled={busy !== null}
+        >
           {busy === 'select' ? 'Selecting…' : 'Select folder'}
         </Button>
       </section>
@@ -1372,65 +1553,300 @@ function LocalPage({ project, api }: { project: Project; api: StepwiseApi }) {
         <section className="panel local-step">
           <div className="panel-kicker">01 / PROBE</div>
           <h2>Metadata and schema report</h2>
-          <p>Probe emits file signatures, database integrity, tables, columns, keys, indexes, counts, and candidates—never question values.</p>
-          <Button icon="radar" onClick={() => void run('probe', () => api.probeLocalPackage(project.id))} disabled={busy !== null || local?.sourceRoot === null || local?.sourceRoot === undefined}>
+          <p>
+            Probe emits file signatures, database integrity, tables, columns, keys, indexes,
+            counts, and candidates—never question values.
+          </p>
+          <Button
+            icon="radar"
+            onClick={() => void run('probe', () => api.probeLocalPackage(project.id))}
+            disabled={
+              busy !== null || local?.sourceRoot === null || local?.sourceRoot === undefined
+            }
+          >
             {busy === 'probe' ? 'Probing…' : probe ? 'Probe again' : 'Probe package'}
           </Button>
-          {probe && <div className="local-stats"><strong>{probe.totals.sqlite}</strong><span>databases</span><strong>{probe.totals.media}</strong><span>media</span><strong>{probe.mappingCandidates.length}</strong><span>candidates</span></div>}
+          {probe && (
+            <div className="local-stats">
+              <strong>{probe.totals.sqlite}</strong>
+              <span>databases</span>
+              <strong>{probe.totals.media}</strong>
+              <span>media</span>
+              <strong>{probe.mappingCandidates.length}</strong>
+              <span>candidates</span>
+            </div>
+          )}
         </section>
         <section className="panel local-step">
           <div className="panel-kicker">02 / REVIEW MAPPING</div>
           <h2>Explicit field approval</h2>
-          <p>Ambiguous joins stay locked. Approve only a candidate whose ID, stem, explanation, and media paths are understood.</p>
+          <p>
+            Ambiguous joins stay locked. Approve only a candidate whose ID, stem, explanation,
+            and media paths are understood.
+          </p>
           <div className="local-candidates">
             {(probe?.mappingCandidates ?? []).map((candidate) => (
-              <div className="local-candidate" key={candidate.id}>
-                <div><strong>{candidate.questionTable}</strong><span>{candidate.databasePath} · {candidate.questionIdColumn} → {candidate.stemColumn}</span></div>
-                <Button variant="secondary" onClick={() => void run('mapping', () => api.approveLocalMapping(project.id, candidate.id))} disabled={busy !== null || candidate.ambiguityReasons.length > 0}>
-                  {candidate.ambiguityReasons.length > 0 ? 'Resolve ambiguity' : 'Approve mapping'}
-                </Button>
-              </div>
+              <LocalMappingCandidateEditor
+                key={candidate.id}
+                candidate={candidate}
+                busy={busy !== null}
+                onApprove={(mapping, decisions) =>
+                  void run('mapping', () =>
+                    api.approveLocalMapping(project.id, candidate.id, mapping, decisions),
+                  )
+                }
+              />
             ))}
-            {probe && probe.mappingCandidates.length === 0 && <EmptyState title="No safe candidate" detail="The package needs an explicit mapping profile; no assumption was made." />}
+            {probe?.mappingCandidates.length === 0 && (
+              <EmptyState
+                title="No safe candidate"
+                detail="The package needs an explicit mapping profile; no assumption was made."
+              />
+            )}
           </div>
-          {approved && <StatusPill status="ready" label={`profile ${local?.mappingProfile?.version} approved`} />}
+          {approved && (
+            <StatusPill
+              status="ready"
+              label={`profile ${local?.mappingProfile?.version} approved`}
+            />
+          )}
         </section>
         <section className="panel local-step">
           <div className="panel-kicker">03 / ONE-QUESTION TEST</div>
           <h2>Source comparison gate</h2>
-          <p>Extract one complete record, inspect the preserved source locator and normalized status, then approve the comparison.</p>
+          <p>
+            Extract one complete record, inspect the preserved source locator and normalized
+            status, then approve the comparison.
+          </p>
           <div className="button-row">
-            <Button icon="capture" onClick={() => void run('one', () => api.runLocalOneQuestion(project.id))} disabled={busy !== null || !approved}>
+            <Button
+              icon="capture"
+              onClick={() => void run('one', () => api.runLocalOneQuestion(project.id))}
+              disabled={busy !== null || !approved}
+            >
               {busy === 'one' ? 'Extracting…' : 'Run one-question test'}
             </Button>
-            <Button variant="secondary" onClick={() => void run('one-approve', () => api.approveLocalOneQuestion(project.id))} disabled={busy !== null || !oneQuestionReady}>
+            <Button
+              variant="secondary"
+              onClick={() =>
+                void run('one-approve', () => api.approveLocalOneQuestion(project.id))
+              }
+              disabled={
+                busy !== null ||
+                !oneQuestionReady ||
+                local?.oneQuestion?.validation.status === 'invalid'
+              }
+            >
               Approve comparison
             </Button>
           </div>
-          {oneQuestionReady && <StatusPill status="ready" label="one record awaiting/approved" />}
+          {local?.oneQuestion && (
+            <article className="local-record-preview">
+              <div className="panel-heading">
+                <div>
+                  <span>Source ID</span>
+                  <strong>{local.oneQuestion.source.questionId}</strong>
+                </div>
+                <StatusPill status={local.oneQuestion.validation.status} />
+              </div>
+              <h3>{local.oneQuestion.content.stemText}</h3>
+              <p>{local.oneQuestion.content.explanationText ?? 'Explanation is missing.'}</p>
+              <dl className="detail-list">
+                <div>
+                  <dt>Options</dt>
+                  <dd>{local.oneQuestion.options.length}</dd>
+                </div>
+                <div>
+                  <dt>Media</dt>
+                  <dd>{local.oneQuestion.media.length}</dd>
+                </div>
+                <div>
+                  <dt>Evidence</dt>
+                  <dd>{local.oneQuestion.provenance.evidencePaths.join(', ')}</dd>
+                </div>
+              </dl>
+            </article>
+          )}
+          {oneQuestionApproved && (
+            <StatusPill status="ready" label="source comparison approved" />
+          )}
         </section>
         <section className="panel local-step">
           <div className="panel-kicker">04 / PILOT AND EXPORT</div>
           <h2>Exactly 50 before bulk</h2>
-          <p>The pilot is stratified across the source when possible, checkpoints each accepted record, and locks export if mapping or truncation remains uncertain.</p>
+          <p>
+            The pilot is stratified across the source when possible, checkpoints each accepted
+            record, and locks export if mapping or truncation remains uncertain.
+          </p>
           <div className="button-row">
-            <Button icon="pilot" onClick={() => void run('pilot', () => api.runLocalPilot(project.id))} disabled={busy !== null || !oneQuestionReady}>
+            <Button
+              icon="pilot"
+              onClick={() => void run('pilot', () => api.runLocalPilot(project.id))}
+              disabled={busy !== null || !oneQuestionApproved}
+            >
               {busy === 'pilot' ? 'Running…' : 'Run 50-question pilot'}
             </Button>
-            <Button variant="secondary" icon="export" onClick={() => void run('export', () => api.runLocalExport(project.id))} disabled={busy !== null || !pilotPassed}>
-              {busy === 'export' ? 'Exporting…' : 'Export validated JSONL'}
-            </Button>
+            {local?.bulk.status === 'running' ? (
+              <>
+                <Button
+                  variant="secondary"
+                  onClick={() =>
+                    void run('pause', () => api.localBulkAction(project.id, 'pause'))
+                  }
+                  disabled={busy !== null}
+                >
+                  Pause export
+                </Button>
+                <Button
+                  variant="quiet"
+                  onClick={() =>
+                    void run('stop', () => api.localBulkAction(project.id, 'stop'))
+                  }
+                  disabled={busy !== null}
+                >
+                  Stop safely
+                </Button>
+              </>
+            ) : (
+              <Button
+                variant="secondary"
+                icon="export"
+                onClick={() =>
+                  void run('export', () =>
+                    api.localBulkAction(
+                      project.id,
+                      local?.bulk.status === 'paused' ? 'resume' : 'start',
+                    ),
+                  )
+                }
+                disabled={busy !== null || !pilotPassed}
+              >
+                {local?.bulk.status === 'paused'
+                  ? 'Resume checkpointed export'
+                  : 'Start checkpointed export'}
+              </Button>
+            )}
           </div>
-          {local?.pilot && <StatusPill status={pilotPassed ? 'ready' : 'warning'} label={pilotPassed ? 'pilot passed' : `pilot locked · ${local.pilot.metrics.reasons.length} reason(s)`} />}
-          {local?.exportResult && <p className="success-copy">Export complete: {local.exportResult.accepted} valid, {local.exportResult.needsReview} needs review, {local.exportResult.failed} failed.</p>}
+          {local?.pilot && (
+            <div className="local-pilot-result">
+              <StatusPill
+                status={pilotPassed ? 'ready' : 'warning'}
+                label={
+                  pilotPassed
+                    ? 'pilot passed'
+                    : `pilot locked · ${local.pilot.metrics.reasons.length} reason(s)`
+                }
+              />
+              <span>
+                {local.pilot.metrics.complete}/{local.pilot.metrics.attempted} complete ·{' '}
+                {local.pilot.metrics.valid} valid · {local.pilot.metrics.needsReview} review
+              </span>
+              {!pilotPassed && (
+                <ul>
+                  {local.pilot.metrics.reasons.map((reason) => (
+                    <li key={reason}>{reason}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+          {local?.exportResult && (
+            <p className="success-copy">
+              Export complete: {local.exportResult.accepted} valid,{' '}
+              {local.exportResult.needsReview} needs review, {local.exportResult.failed} failed.
+            </p>
+          )}
+          {local && (
+            <div className="local-bulk-progress" role="status">
+              <StatusPill status={local.bulk.status} />
+              <span>
+                {local.bulk.completed}/{local.bulk.total} processed · {local.bulk.valid} valid ·{' '}
+                {local.bulk.needsReview} review · {local.bulk.failed} failed
+              </span>
+            </div>
+          )}
         </section>
       </div>
       {probe && (
         <section className="panel local-schema-panel">
           <div className="panel-kicker">SCHEMA METADATA</div>
           <h2>Detected databases</h2>
-          <div className="data-table-wrap"><table className="data-table"><thead><tr><th>Path</th><th>Quick check</th><th>Objects</th><th>Question tables</th><th>Media tables</th></tr></thead><tbody>{probe.databases.map((database) => <tr key={database.relativePath}><td><code>{database.relativePath}</code></td><td><StatusPill status={database.quickCheck === 'ok' ? 'ready' : 'warning'} label={database.quickCheck} /></td><td>{database.objects.length}</td><td>{database.candidateQuestionTables.join(', ') || 'none'}</td><td>{database.candidateMediaTables.join(', ') || 'none'}</td></tr>)}</tbody></table></div>
-          <p className="muted-copy">Column metadata is available in the saved schema report. Question stems and explanations are intentionally absent from this view and all logs.</p>
+          <div className="data-table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Path</th>
+                  <th>Quick check</th>
+                  <th>Objects</th>
+                  <th>Question tables</th>
+                  <th>Media tables</th>
+                </tr>
+              </thead>
+              <tbody>
+                {probe.databases.map((database) => (
+                  <tr key={database.relativePath}>
+                    <td>
+                      <code>{database.relativePath}</code>
+                    </td>
+                    <td>
+                      <StatusPill
+                        status={database.quickCheck === 'ok' ? 'ready' : 'warning'}
+                        label={database.quickCheck}
+                      />
+                    </td>
+                    <td>{database.objects.length}</td>
+                    <td>{database.candidateQuestionTables.join(', ') || 'none'}</td>
+                    <td>{database.candidateMediaTables.join(', ') || 'none'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {probe.databases.map((database) => (
+            <details className="schema-details" key={`${database.relativePath}-schema`}>
+              <summary>{database.relativePath}: tables, columns, keys, and counts</summary>
+              {database.unavailableReason ? (
+                <p>{database.unavailableReason}</p>
+              ) : (
+                database.objects.map((object) => (
+                  <div className="schema-object" key={object.name}>
+                    <strong>
+                      {object.type} · {object.name}
+                    </strong>
+                    <span>{object.rowCount ?? 'unknown'} rows</span>
+                    <code>
+                      {object.columns
+                        .map((column) => `${column.name} ${column.declaredType || '(untyped)'}`)
+                        .join(' · ')}
+                    </code>
+                    {object.foreignKeys.length > 0 && (
+                      <small>
+                        Foreign keys:{' '}
+                        {object.foreignKeys
+                          .map(
+                            (key) =>
+                              `${key.fromColumn} → ${key.targetTable}.${key.toColumn ?? '?'}`,
+                          )
+                          .join(', ')}
+                      </small>
+                    )}
+                    {object.indexes.length > 0 && (
+                      <small>
+                        Indexes:{' '}
+                        {object.indexes
+                          .map((index) => `${index.name}(${index.columns.join(', ')})`)
+                          .join(', ')}
+                      </small>
+                    )}
+                  </div>
+                ))
+              )}
+            </details>
+          ))}
+          <p className="muted-copy">
+            Column metadata is available in the saved schema report. Question stems and
+            explanations are intentionally absent from this view and all logs.
+          </p>
         </section>
       )}
     </>
@@ -1456,6 +1872,15 @@ function MethodPage({
       setBusy(false);
     }
   };
+  if (project.validationConfiguration.androidStagesRequired === false) {
+    return (
+      <LocalPackageBypass
+        eyebrow="Prepare / strategy"
+        title="Method approval"
+        detail="The approved local mapping is the extraction method for this route. API, WebView, native UI, and OCR selection are not required."
+      />
+    );
+  }
   const methods = [
     {
       id: 'local' as const,
@@ -1587,6 +2012,15 @@ function SelectorsPage({
       setBusy(false);
     }
   };
+  if (project.validationConfiguration.androidStagesRequired === false) {
+    return (
+      <LocalPackageBypass
+        eyebrow="Prepare / mapping"
+        title="Selector studio"
+        detail="UI selectors are not used for direct local database extraction. Review tables, columns, joins, and ambiguity decisions in Local Package instead."
+      />
+    );
+  }
   const selectors = [
     ['Question stem', 'resource ID', 'com.stepwise.synthetic:id/question_stem', '0.99'],
     ['Option container', 'resource ID', 'com.stepwise.synthetic:id/options', '0.98'],
@@ -1765,6 +2199,15 @@ function CapturePage({
       setBusy(false);
     }
   };
+  if (project.validationConfiguration.androidStagesRequired === false) {
+    return (
+      <LocalPackageBypass
+        eyebrow="Extract / proof"
+        title="One-question capture"
+        detail="Screen capture is not used for this route. Run and approve the database-backed one-question comparison in Local Package."
+      />
+    );
+  }
   const stages = [
     'Navigate',
     'Before',
@@ -1917,6 +2360,15 @@ function PilotPage({
     }
   };
   const metrics = snapshot.pilotMetrics;
+  if (project.validationConfiguration.androidStagesRequired === false) {
+    return (
+      <LocalPackageBypass
+        eyebrow="Extract / acceptance gate"
+        title="Pilot run"
+        detail="The Android pilot is not used for this route. Local Package has its own exactly-50 database pilot and acceptance gate."
+      />
+    );
+  }
   return (
     <>
       <PageHeader
@@ -2069,6 +2521,15 @@ function BulkPage({
   const progress = snapshot.bulk.total
     ? Math.round((snapshot.bulk.completed / snapshot.bulk.total) * 100)
     : 0;
+  if (project.validationConfiguration.androidStagesRequired === false) {
+    return (
+      <LocalPackageBypass
+        eyebrow="Extract / scale"
+        title="Bulk extraction"
+        detail="The Android worker queue is not used for this route. Start, pause, stop, resume, and monitor the checkpointed database export in Local Package."
+      />
+    );
+  }
   return (
     <>
       <PageHeader
@@ -2677,7 +3138,7 @@ function App() {
   }, [api]);
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+  }, [refresh, route]);
   if (snapshot === null)
     return (
       <div className="boot-screen">

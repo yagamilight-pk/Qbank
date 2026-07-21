@@ -8,6 +8,14 @@ Open Projects, choose New project, name the workspace, identify provider and ban
 
 Run Diagnostics before live work. Review each tool, version, permission, disk, memory, and port result. The Emulator & Device page exposes controlled start/stop/restart and boot-wait actions; no root or image modification is offered.
 
+## Local package workflow
+
+For a complete copied iMD package, open **Local package** instead of configuring Android. Select the authorized folder, run the metadata-only probe, expand and review the proposed mapping, then approve it. STEPWISE saves that mapping with the project so the same bank does not need to be mapped again after restart.
+
+Run the one-question test and inspect the source ID, validation state, normalized stem/explanation, option/media counts, and evidence locator. Approve only a correct, non-invalid comparison. Next run the exactly-50 pilot. Export stays locked until both approvals pass. After the gate passes, use **Start checkpointed export**, **Pause export**, **Stop safely**, or **Resume checkpointed export**. These are UI controls; PowerShell is not part of the normal workflow.
+
+All Android-only pages show **Not required for Local Package** while this route is active. The local route does not use Android, ADB, Appium, emulator, WebView, OCR, network traffic, or AI services.
+
 ## Reconnaissance
 
 Run the reconnaissance card to capture package/activity candidates, a redacted hierarchy, WebView HTML, network candidates, and a provenance manifest. Use JADX only for read-only clue searches after confirming an authorized APK.

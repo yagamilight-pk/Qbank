@@ -1,8 +1,13 @@
-import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { approveMappingCandidate } from './mapping';
+import { describe, expect, it } from 'vitest';
+import {
+  approveMappingCandidate,
+  assertMappingDefinition,
+  mappingDefinitionIssues,
+} from './mapping';
 import { MediaIndex } from './media';
 import {
   probeLocalPackage,
@@ -11,6 +16,7 @@ import {
   runLocalPilot,
 } from './pipeline';
 import { scanLocalPackage } from './scanner';
+import { openReadOnlyDatabase } from './sqlite';
 
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
@@ -30,6 +36,8 @@ async function createFixture(): Promise<{ root: string; source: string; output: 
       stem_html TEXT NOT NULL,
       explanation_html TEXT,
       image_path TEXT,
+      options_json TEXT,
+      correct_answer TEXT,
       subject TEXT,
       topic TEXT,
       bank_id TEXT
@@ -37,7 +45,7 @@ async function createFixture(): Promise<{ root: string; source: string; output: 
     CREATE INDEX questions_subject ON questions(subject);
   `);
   const insert = database.prepare(
-    'INSERT INTO questions(question_id, stem_html, explanation_html, image_path, subject, topic, bank_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO questions(question_id, stem_html, explanation_html, image_path, options_json, correct_answer, subject, topic, bank_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
   );
   for (let index = 1; index <= 60; index += 1) {
     const mediaName = `figure-${index}`;
@@ -46,6 +54,13 @@ async function createFixture(): Promise<{ root: string; source: string; output: 
       `<p>Synthetic stem ${index} with deterministic content.</p>`,
       `<p>Synthetic explanation ${index} is deliberately long enough to pass the suspicious-length validation check without using real content.</p>`,
       mediaName,
+      JSON.stringify([
+        'Synthetic option A',
+        'Synthetic option B',
+        'Synthetic option C',
+        'Synthetic option D',
+      ]),
+      'B',
       index % 2 === 0 ? 'Synthetic subject A' : 'Synthetic subject B',
       `Synthetic topic ${index % 5}`,
       'nbme-3-8',
@@ -83,6 +98,14 @@ describe('deterministic local-package extraction', () => {
     expect(report.contentSampled).toBe(false);
     expect(after.mtimeMs).toBe(before.mtimeMs);
     expect(after.size).toBe(before.size);
+    const scannedDatabase = report.files.find((file) =>
+      file.relativePath.endsWith('bank-data'),
+    );
+    expect(scannedDatabase).toBeDefined();
+    if (scannedDatabase === undefined) throw new Error('Expected scanned fixture database.');
+    const readOnly = openReadOnlyDatabase(scannedDatabase.absolutePath);
+    expect(() => readOnly.exec('DELETE FROM questions')).toThrow();
+    readOnly.close();
   });
 
   it('requires explicit mapping approval and completes the synthetic gated pipeline', async () => {
@@ -107,6 +130,8 @@ describe('deterministic local-package extraction', () => {
     expect(one.record.content.stemHtml).toContain('Synthetic stem 1');
     expect(one.record.content.stemText).toContain('Synthetic stem 1');
     expect(one.record.media[0]?.status).toBe('available');
+    expect(one.record.options).toHaveLength(4);
+    expect(one.record.options.filter((option) => option.isCorrect)).toHaveLength(1);
 
     const pilot = await runLocalPilot(profile, join(fixture.output, 'pilot'));
     expect(pilot.metrics.attempted).toBe(50);
@@ -125,7 +150,19 @@ describe('deterministic local-package extraction', () => {
     expect(await readFile(join(fixture.output, 'export', 'provenance.json'), 'utf8')).toContain(
       '"sourceReadOnly": true',
     );
-  });
+
+    await appendFile(join(fixture.output, 'export', 'questions.jsonl'), '{"torn":', 'utf8');
+    const resumed = await runLocalExport({
+      profile,
+      outputDirectory: join(fixture.output, 'export'),
+      pilotMetricsPath: pilot.metricsPath,
+    });
+    expect(resumed.resumed).toBe(true);
+    expect(resumed.accepted).toBe(60);
+    expect(resumed.status).toBe('completed');
+    const recovered = await readFile(join(fixture.output, 'export', 'questions.jsonl'), 'utf8');
+    expect(recovered.trim().split(/\r?\n/u)).toHaveLength(60);
+  }, 15_000);
 
   it('marks numeric media suffixes ambiguous unless unique', async () => {
     const fixture = await createFixture();
@@ -134,5 +171,144 @@ describe('deterministic local-package extraction', () => {
     const resolution = new MediaIndex(files).resolve('1');
     expect(resolution.status).toBe('ambiguous');
     expect(resolution.strategy).toBe('unique-numeric-suffix');
+  });
+
+  it('resolves media by exact path, filename, stem, and a unique numeric suffix', async () => {
+    const fixture = await createFixture();
+    const files = await scanLocalPackage(fixture.source);
+    const media = new MediaIndex(files);
+    expect(media.resolve('nbme-3-8/media-E/figure-12').strategy).toBe('exact-path');
+    expect(media.resolve('figure-12').strategy).toBe('exact-filename');
+    expect(media.resolve('figure-12.png').strategy).toBe('filename-without-extension');
+    expect(media.resolve('12').strategy).toBe('unique-numeric-suffix');
+  });
+
+  it('detects foreign-key related explanations, options, and one-to-many media', async () => {
+    const fixture = await createFixture();
+    const databasePath = join(fixture.source, 'nbme-3-8', 'bank-data');
+    const database = new DatabaseSync(databasePath);
+    database.exec(`
+      CREATE TABLE related_explanations (
+        id INTEGER PRIMARY KEY,
+        question_id TEXT NOT NULL REFERENCES questions(question_id),
+        explanation_html TEXT NOT NULL,
+        sort_order INTEGER NOT NULL
+      );
+      CREATE TABLE related_options (
+        id INTEGER PRIMARY KEY,
+        question_id TEXT NOT NULL REFERENCES questions(question_id),
+        option_label TEXT NOT NULL,
+        option_text TEXT NOT NULL,
+        is_correct INTEGER NOT NULL,
+        explanation_text TEXT,
+        sort_order INTEGER NOT NULL
+      );
+      CREATE TABLE related_media (
+        id INTEGER PRIMARY KEY,
+        question_id TEXT NOT NULL REFERENCES questions(question_id),
+        media_id TEXT NOT NULL,
+        image_file TEXT NOT NULL,
+        sort_order INTEGER NOT NULL
+      );
+    `);
+    database
+      .prepare(
+        'INSERT INTO related_explanations(question_id, explanation_html, sort_order) VALUES (?, ?, ?)',
+      )
+      .run(
+        'Q-001',
+        '<p>Related explanation segment with sufficient synthetic detail for deterministic validation.</p>',
+        1,
+      );
+    const optionInsert = database.prepare(
+      'INSERT INTO related_options(question_id, option_label, option_text, is_correct, explanation_text, sort_order) VALUES (?, ?, ?, ?, ?, ?)',
+    );
+    for (const [index, label] of ['A', 'B', 'C', 'D'].entries())
+      optionInsert.run(
+        'Q-001',
+        label,
+        `Related option ${label}`,
+        index === 2 ? 1 : 0,
+        `Why ${label}`,
+        index,
+      );
+    database
+      .prepare(
+        'INSERT INTO related_media(question_id, media_id, image_file, sort_order) VALUES (?, ?, ?, ?)',
+      )
+      .run('Q-001', 'media-one', 'figure-1', 1);
+    database.close();
+
+    const report = await probeLocalPackage(
+      fixture.source,
+      join(fixture.output, 'relational-probe'),
+    );
+    const candidate = report.mappingCandidates[0];
+    expect(candidate).toBeDefined();
+    if (candidate === undefined) throw new Error('Expected relational mapping candidate.');
+    expect(candidate.proposedMapping.explanations.map((mapping) => mapping.table)).toContain(
+      'related_explanations',
+    );
+    expect(candidate.proposedMapping.options?.table).toBe('related_options');
+    expect(candidate.proposedMapping.media.map((mapping) => mapping.table)).toContain(
+      'related_media',
+    );
+    const profile = approveMappingCandidate({
+      sourceRoot: fixture.source,
+      candidate,
+      provider: 'Synthetic provider',
+      bank: 'Synthetic bank',
+      approvedBy: 'unit-test',
+      mapping: {
+        ...candidate.proposedMapping,
+        question: {
+          ...candidate.proposedMapping.question,
+          inlineOptionsColumn: null,
+          inlineCorrectAnswerColumn: null,
+          mediaReferenceColumns: [],
+        },
+      },
+      ambiguityDecisions: candidate.ambiguityReasons.map((decision) => ({
+        decision,
+        resolvedBy: 'The relational fixture explicitly declares the intended foreign keys.',
+      })),
+    });
+    const one = await runLocalOneQuestion(profile, join(fixture.output, 'relational-one'));
+    expect(one.record.options).toHaveLength(4);
+    expect(one.record.options[2]?.isCorrect).toBe(true);
+    expect(one.record.content.explanationText).toContain('Related explanation segment');
+    expect(one.record.media[0]?.id).toBe('media-one');
+  });
+
+  it('rejects unresolved or nonexistent mapping decisions', async () => {
+    const fixture = await createFixture();
+    const report = await probeLocalPackage(
+      fixture.source,
+      join(fixture.output, 'mapping-probe'),
+    );
+    const candidate = report.mappingCandidates[0];
+    const database = report.databases[0];
+    expect(candidate).toBeDefined();
+    expect(database).toBeDefined();
+    if (candidate === undefined || database === undefined)
+      throw new Error('Expected mapping fixture.');
+    const broken = {
+      ...candidate.proposedMapping,
+      question: { ...candidate.proposedMapping.question, idColumn: 'missing_column' },
+    };
+    expect(mappingDefinitionIssues(database, broken)).toContain(
+      'Question column questions.missing_column does not exist.',
+    );
+    expect(() => assertMappingDefinition(database, broken)).toThrow(/missing_column/u);
+    const unresolved = approveMappingCandidate({
+      sourceRoot: fixture.source,
+      candidate: { ...candidate, ambiguityReasons: ['Choose the intended join.'] },
+      provider: 'Synthetic provider',
+      bank: 'Synthetic bank',
+      approvedBy: 'unit-test',
+    });
+    await expect(
+      runLocalOneQuestion(unresolved, join(fixture.output, 'locked')),
+    ).rejects.toThrow(/unresolved/u);
   });
 });

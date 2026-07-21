@@ -23,6 +23,14 @@ function detectBySignature(bytes: Uint8Array): DetectedFileKind | null {
     hasPrefix(bytes, [0x50, 0x4b, 0x07, 0x08])
   )
     return 'zip';
+  if (
+    hasPrefix(bytes, [0x1f, 0x8b]) ||
+    hasPrefix(bytes, [0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]) ||
+    Buffer.from(bytes.subarray(0, 7)).toString('binary') === 'Rar!\u001a\u0007\u0000' ||
+    Buffer.from(bytes.subarray(0, 8)).toString('binary') === 'Rar!\u001a\u0007\u0001\u0000' ||
+    Buffer.from(bytes.subarray(257, 262)).toString('ascii') === 'ustar'
+  )
+    return 'archive';
   if (hasPrefix(bytes, [0xff, 0xd8, 0xff])) return 'jpeg';
   if (hasPrefix(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'png';
   if (
@@ -40,7 +48,10 @@ function detectBySignature(bytes: Uint8Array): DetectedFileKind | null {
 }
 
 function looksLikeJson(bytes: Uint8Array): boolean {
-  const start = Buffer.from(bytes).toString('utf8').replace(/^\uFEFF/u, '').trimStart();
+  const start = Buffer.from(bytes)
+    .toString('utf8')
+    .replace(/^\uFEFF/u, '')
+    .trimStart();
   return start.startsWith('{') || start.startsWith('[');
 }
 
@@ -64,6 +75,12 @@ async function classifyFile(path: string): Promise<DetectedFileKind> {
     if (looksLikeJson(bytes)) return 'json';
     const extension = extname(path).toLocaleLowerCase('en-US');
     if (['.db', '.sqlite', '.sqlite3'].includes(extension)) return 'unsupported-store';
+    if (['.7z', '.rar', '.tar', '.gz', '.tgz'].includes(extension)) return 'archive';
+    if (
+      extension.length === 0 &&
+      /(?:^|[\\/._-])(db|database|databases|store|cache|data)(?:$|[\\/._-])/iu.test(path)
+    )
+      return 'unsupported-store';
     return 'other';
   } finally {
     await handle.close();
@@ -77,7 +94,8 @@ export function isMediaFile(file: ScannedFile): boolean {
 export async function scanLocalPackage(sourceRoot: string): Promise<ScannedFile[]> {
   const root = resolve(sourceRoot);
   const rootStats = await stat(root);
-  if (!rootStats.isDirectory()) throw new Error('The local package source must be a directory.');
+  if (!rootStats.isDirectory())
+    throw new Error('The local package source must be a directory.');
   const directories = [root];
   const files: ScannedFile[] = [];
   while (directories.length > 0) {

@@ -11,6 +11,8 @@ export default tseslint.config(
       '**/release/**',
       '**/coverage/**',
       '**/project-workspaces/**',
+      '**/local-input/**',
+      '**/local-output/**',
     ],
   },
   eslint.configs.recommended,

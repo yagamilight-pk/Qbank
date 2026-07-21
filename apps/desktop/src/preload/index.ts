@@ -25,15 +25,24 @@ const api: StepwiseApi = {
     ipcRenderer.invoke('stepwise:review:action', { projectId, questionId, action, note }),
   exportProject: (projectId, includeStagingPackage) =>
     ipcRenderer.invoke('stepwise:export:run', { projectId, includeStagingPackage }),
-  selectLocalFolder: (projectId) => ipcRenderer.invoke('stepwise:local:select-folder', { projectId }),
+  selectLocalFolder: (projectId) =>
+    ipcRenderer.invoke('stepwise:local:select-folder', { projectId }),
   probeLocalPackage: (projectId) => ipcRenderer.invoke('stepwise:local:probe', { projectId }),
-  approveLocalMapping: (projectId, candidateId, decisions) =>
-    ipcRenderer.invoke('stepwise:local:approve-mapping', { projectId, candidateId, decisions }),
-  runLocalOneQuestion: (projectId) => ipcRenderer.invoke('stepwise:local:one-question', { projectId }),
+  approveLocalMapping: (projectId, candidateId, mapping, decisions) =>
+    ipcRenderer.invoke('stepwise:local:approve-mapping', {
+      projectId,
+      candidateId,
+      mapping,
+      decisions,
+    }),
+  runLocalOneQuestion: (projectId) =>
+    ipcRenderer.invoke('stepwise:local:one-question', { projectId }),
   approveLocalOneQuestion: (projectId) =>
     ipcRenderer.invoke('stepwise:local:approve-one-question', { projectId }),
   runLocalPilot: (projectId) => ipcRenderer.invoke('stepwise:local:pilot', { projectId }),
   runLocalExport: (projectId) => ipcRenderer.invoke('stepwise:local:export', { projectId }),
+  localBulkAction: (projectId, action) =>
+    ipcRenderer.invoke('stepwise:local:bulk-action', { projectId, action }),
   localPackageSnapshot: (projectId) =>
     ipcRenderer.invoke('stepwise:local:snapshot', { projectId }),
   runtimeAction: (projectId, target, action, confirmed) =>
