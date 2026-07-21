@@ -3124,7 +3124,17 @@ function SettingsPage({ project }: { project: Project }) {
 }
 
 function App() {
-  const api = useMemo(() => window.stepwise ?? getBrowserMockApi(), []);
+  const api = useMemo(() => {
+    if (window.stepwise !== undefined) return window.stepwise;
+    if (!navigator.userAgent.includes('Electron')) return getBrowserMockApi();
+    return new Proxy({} as StepwiseApi, {
+      get: () => async () => {
+        throw new Error(
+          'The secure STEPWISE desktop bridge is unavailable. Reinstall using the latest installer.',
+        );
+      },
+    });
+  }, []);
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null);
   const [route, setRoute] = useState<Route>('dashboard');
   const [error, setError] = useState<string | null>(null);
@@ -3144,7 +3154,7 @@ function App() {
       <div className="boot-screen">
         <div className="boot-mark">S</div>
         <strong>STEPWISE</strong>
-        <span>Preparing the operator console…</span>
+        <span>{error ?? 'Preparing the operator console…'}</span>
       </div>
     );
   const project =

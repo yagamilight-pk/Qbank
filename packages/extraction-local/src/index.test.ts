@@ -108,6 +108,26 @@ describe('deterministic local-package extraction', () => {
     readOnly.close();
   });
 
+  it('keeps usable schema metadata when one schema object cannot be inspected', async () => {
+    const fixture = await createFixture();
+    const databasePath = join(fixture.source, 'nbme-3-8', 'bank-data');
+    const database = new DatabaseSync(databasePath);
+    database.exec(
+      'CREATE VIEW unavailable_optional_view AS SELECT * FROM unavailable_optional_source',
+    );
+    database.close();
+
+    const report = await probeLocalPackage(fixture.source, join(fixture.output, 'probe'));
+    const bank = report.databases.find((entry) => entry.relativePath.endsWith('bank-data'));
+
+    expect(bank?.objects.some((object) => object.name === 'questions')).toBe(true);
+    expect(bank?.objects.some((object) => object.name === 'unavailable_optional_view')).toBe(
+      false,
+    );
+    expect(bank?.unavailableReason).toContain('unavailable_optional_source');
+    expect(report.mappingCandidates.length).toBeGreaterThan(0);
+  });
+
   it('requires explicit mapping approval and completes the synthetic gated pipeline', async () => {
     const fixture = await createFixture();
     const report = await probeLocalPackage(fixture.source, join(fixture.output, 'probe'));
@@ -171,6 +191,82 @@ describe('deterministic local-package extraction', () => {
     const resolution = new MediaIndex(files).resolve('1');
     expect(resolution.status).toBe('ambiguous');
     expect(resolution.strategy).toBe('unique-numeric-suffix');
+  });
+
+  it('maps legacy Questions and Answers tables with an explicitly approved inferred join', async () => {
+    const fixture = await createFixture();
+    const databasePath = join(fixture.source, 'nbme-3-8', 'legacy-data');
+    const database = new DatabaseSync(databasePath);
+    database.exec(`
+      CREATE TABLE Questions (
+        id INTEGER PRIMARY KEY,
+        question TEXT,
+        explanation TEXT,
+        corrAns INTEGER,
+        subId INTEGER,
+        sysId INTEGER
+      );
+      CREATE TABLE Answers (
+        id INTEGER PRIMARY KEY,
+        qId INTEGER,
+        answerId INTEGER,
+        answerText TEXT
+      );
+      INSERT INTO Questions(id, question, explanation, corrAns, subId, sysId)
+      VALUES (1, 'Legacy synthetic stem with sufficient deterministic content.',
+        'Legacy synthetic explanation with sufficient deterministic detail for validation.',
+        2, 10, 20);
+      INSERT INTO Answers(id, qId, answerId, answerText) VALUES
+        (1, 1, 1, 'Legacy option A'),
+        (2, 1, 2, 'Legacy option B'),
+        (3, 1, 3, 'Legacy option C'),
+        (4, 1, 4, 'Legacy option D');
+    `);
+    database.close();
+
+    const report = await probeLocalPackage(
+      fixture.source,
+      join(fixture.output, 'legacy-probe'),
+    );
+    const candidate = report.mappingCandidates.find(
+      (entry) => entry.databasePath === 'nbme-3-8/legacy-data',
+    );
+    expect(candidate).toBeDefined();
+    if (candidate === undefined) throw new Error('Expected legacy mapping candidate.');
+    expect(candidate.proposedMapping.question.inlineCorrectAnswerColumn).toBe('corrAns');
+    expect(candidate.proposedMapping.question.subjectColumn).toBe('subId');
+    expect(candidate.proposedMapping.question.systemColumn).toBe('sysId');
+    expect(candidate.proposedMapping.options).toMatchObject({
+      table: 'Answers',
+      questionIdColumn: 'qId',
+      labelColumn: 'answerId',
+      textColumn: 'answerText',
+      correctColumn: null,
+    });
+    expect(candidate.ambiguityReasons).toContain(
+      'Related table Answers uses inferred join Answers.qId → Questions; the database declares no foreign key.',
+    );
+
+    const profile = approveMappingCandidate({
+      sourceRoot: fixture.source,
+      candidate,
+      provider: 'Synthetic provider',
+      bank: 'Synthetic legacy bank',
+      approvedBy: 'unit-test',
+      ambiguityDecisions: candidate.ambiguityReasons.map((decision) => ({
+        decision,
+        resolvedBy: 'The fixture schema explicitly defines qId as the question identifier.',
+      })),
+    });
+    const one = await runLocalOneQuestion(profile, join(fixture.output, 'legacy-one'));
+    expect(one.record.options).toHaveLength(4);
+    expect(one.record.options.map((option) => option.isCorrect)).toEqual([
+      false,
+      true,
+      false,
+      false,
+    ]);
+    expect(one.record.validation.status).not.toBe('invalid');
   });
 
   it('resolves media by exact path, filename, stem, and a unique numeric suffix', async () => {

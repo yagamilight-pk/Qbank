@@ -80,6 +80,7 @@ The extraction priority is fixed: accessible local package/database → authenti
 - [x] Open SQLite with read-only and query-only enforcement; test that mutations fail.
 - [x] Emit metadata/schema/count/key/index reports without logging question content.
 - [x] Propose inline and related-table mappings while requiring explicit editable operator approval and ambiguity justification.
+- [x] Preserve usable metadata when optional SQLite virtual-table modules are unavailable and infer an explicitly approved legacy `Questions`/`Answers` join when no foreign key is declared.
 - [x] Persist the approved mapping and one-question approval in project workflow state for restart reuse.
 - [x] Normalize inline/row options, correct answers, explanations, taxonomy, and one-to-many media.
 - [x] Enforce one-question approval and an exactly-50 local pilot before bulk unlock.
@@ -111,6 +112,7 @@ The extraction priority is fixed: accessible local package/database → authenti
 - [x] Keyboard focus styling, semantic controls/headings, status text, reduced-motion handling, responsive minimum window constraints.
 - [x] End-to-end browser test covers project, mock AVD/Appium, diagnostics, recon, method, selectors, one-question approval, pilot, bulk pause/resume, review, and staging export.
 - [x] A second end-to-end browser test covers folder selection, probe, mapping approval, one-question approval, local pilot, pause/resume export, completion, and Android-stage bypass.
+- [x] A real Electron smoke verifies the sandboxed preload bridge, all folder-selection IPC, project state, and restart persistence without falling back to browser mock data.
 
 ### 9. Quality, build, and packaging
 

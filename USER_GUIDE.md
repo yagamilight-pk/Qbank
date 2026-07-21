@@ -10,11 +10,36 @@ Run Diagnostics before live work. Review each tool, version, permission, disk, m
 
 ## Local package workflow
 
-For a complete copied iMD package, open **Local package** instead of configuring Android. Select the authorized folder, run the metadata-only probe, expand and review the proposed mapping, then approve it. STEPWISE saves that mapping with the project so the same bank does not need to be mapped again after restart.
+### Preparing the copied iMD files
+
+1. Close iMD so its databases are not changing while you copy them.
+2. Copy the complete authorized package to a stable folder outside the STEPWISE installation directory. For example, use `D:\STEPWISE-Sources\imd-files`. The folder can be on any readable local drive; it does not need to be placed inside `D:\Qbank`.
+3. Keep the original hierarchy intact. Select the outer folder containing files such as `DBs.db`, checksum/manifest files, and the bank subfolder such as `nbme-3-8`. Do not select only an individual `.db` file or only the media subfolder.
+4. Treat this folder as the read-only source. Do not choose the same folder for output, and do not edit files in it while STEPWISE is running.
+
+### Selecting the folder in STEPWISE
+
+1. Install and open the latest STEPWISE build.
+2. Open **Projects**, create a project for this bank, and use the authorized/live mode for real iMD content. This project isolates the mapping, approvals, checkpoints, and output.
+3. Open **Local package** in the sidebar. Android/Appium pages are not used for this route.
+4. Click **Select folder** and choose the copied outer `imd-files` folder. The path shown afterward must be your real selected path. `C:\authorized\offline-package` is test-only mock data and must never appear in the installed desktop workflow.
+5. Click **Probe package**. This scans signatures and reads database schema, counts, keys, and indexes only; it does not read question stems or explanations.
+
+For the verified iMD NBME database shape, the proposed mapping should identify `Questions.id`, `Questions.question`, `Questions.explanation`, `Questions.corrAns`, `Questions.mediaName`, `Questions.subId`, and `Questions.sysId`, with answer rows joined from `Answers.qId` to `Questions.id`, using `Answers.answerId` and `Answers.answerText`. Expand **Review and edit complete mapping** and verify those fields. Because this database does not declare the relationship as a SQLite foreign key, add a resolution note confirming that `Answers.qId` is the question identifier and `Questions.corrAns` matches `Answers.answerId`, then click **Approve reviewed mapping**. STEPWISE saves the approved profile with the project and restores it after restart.
+
+### When question extraction actually starts
+
+- **Select folder** saves the source path; it does not extract records.
+- **Probe package** reads metadata only; it does not extract question content.
+- **Run one-question test** is the first action that reads and normalizes a question record. Inspect the ID, stem, explanation, option count, exactly-one-correct-answer result, media state, evidence locator, warnings, and errors. Click **Approve comparison** only if it is correct.
+- **Run 50-question pilot** reads exactly 50 stratified records. Bulk remains locked until the one-question comparison is approved and the pilot passes.
+- **Start checkpointed export** begins extraction of the remaining bank. Use **Pause export**, **Stop safely**, or **Resume checkpointed export** as needed.
 
 Run the one-question test and inspect the source ID, validation state, normalized stem/explanation, option/media counts, and evidence locator. Approve only a correct, non-invalid comparison. Next run the exactly-50 pilot. Export stays locked until both approvals pass. After the gate passes, use **Start checkpointed export**, **Pause export**, **Stop safely**, or **Resume checkpointed export**. These are UI controls; PowerShell is not part of the normal workflow.
 
 All Android-only pages show **Not required for Local Package** while this route is active. The local route does not use Android, ADB, Appium, emulator, WebView, OCR, network traffic, or AI services.
+
+STEPWISE writes probe reports, mapping evidence, pilot records, checkpoints, and exports only to its app-managed project workspace, never into the selected source folder. Keep generated output private because it contains extracted question content.
 
 ## Reconnaissance
 

@@ -62,12 +62,14 @@ const rolePatterns: Record<CandidateFieldRole, readonly RegExp[]> = {
   options: [
     /^(?:options|choices|answers)(?:[_-]?(?:json|html|text|list|data))?$/iu,
     /^(?:option|choice)[_-]?(?:json|html|text|list|data)$/iu,
+    /^(?:option|choice|answer)[_-]?(?:html|text|body|content|value)$/iu,
   ],
   'correct-answer': [
-    /(?:correct|answer)[_-]?(?:id|key|index|label|value)?$/iu,
+    /^(?:correct|corr)[_-]?(?:answer|ans)(?:[_-]?(?:id|key|index|label|value))?$/iu,
     /is[_-]?correct/iu,
+    /^answer[_-]?(?:key|index|label|value)$/iu,
   ],
-  taxonomy: [/(?:subject|system|topic|taxonomy|category|specialty|tag)/iu],
+  taxonomy: [/(?:subject|system|topic|taxonomy|category|specialty|tag)/iu, /^(?:sub|sys)id$/iu],
   'bank-id': [/(?:bank|package|module|section)[_-]?(?:id|key|name)?$/iu],
 };
 
@@ -190,18 +192,32 @@ export function inspectSqliteDatabase(file: ScannedFile): SqliteDatabaseReport {
   let database: DatabaseSync | null = null;
   try {
     database = openReadOnlyDatabase(file.absolutePath);
-    const checkRows = database.prepare('PRAGMA quick_check').all() as SqliteRow[];
-    const checkDetails = checkRows
-      .map((row) => stringValue(Object.values(row)[0]))
-      .filter(Boolean)
-      .slice(0, 50);
-    const quickCheck = checkDetails.length === 1 && checkDetails[0] === 'ok' ? 'ok' : 'failed';
+    let quickCheck: SqliteDatabaseReport['quickCheck'] = 'unavailable';
+    let checkDetails: string[] = [];
+    const partialFailures: string[] = [];
+    try {
+      const checkRows = database.prepare('PRAGMA quick_check').all() as SqliteRow[];
+      checkDetails = checkRows
+        .map((row) => stringValue(Object.values(row)[0]))
+        .filter(Boolean)
+        .slice(0, 50);
+      quickCheck = checkDetails.length === 1 && checkDetails[0] === 'ok' ? 'ok' : 'failed';
+    } catch (cause) {
+      partialFailures.push(`integrity check: ${safeDatabaseError(cause)}`);
+    }
     const objectRows = database
       .prepare(
         "SELECT type, name FROM sqlite_schema WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' ORDER BY type, name",
       )
       .all() as SqliteRow[];
-    const objects = objectRows.map((row) => reportObject(database!, row));
+    const objects = objectRows.flatMap((row) => {
+      try {
+        return [reportObject(database!, row)];
+      } catch (cause) {
+        partialFailures.push(`object ${stringValue(row.name)}: ${safeDatabaseError(cause)}`);
+        return [];
+      }
+    });
     const fields = objects.flatMap((object) => candidateFields(object.name, object.columns));
     const tablesWith = (roles: readonly CandidateFieldRole[]) =>
       objects
@@ -223,7 +239,10 @@ export function inspectSqliteDatabase(file: ScannedFile): SqliteDatabaseReport {
         .map((object) => object.name),
       candidateContentTables: tablesWith(['stem', 'explanation', 'options', 'correct-answer']),
       candidateMediaTables: tablesWith(['media-reference']),
-      unavailableReason: null,
+      unavailableReason:
+        partialFailures.length === 0
+          ? null
+          : `Partial metadata only; ${partialFailures.join('; ').slice(0, 1_000)}`,
     };
   } catch (cause) {
     return {

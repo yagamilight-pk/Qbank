@@ -87,3 +87,24 @@ Use append-only dated entries for material verification. Update the current base
 - Unpacked executable: `D:\Qbank\release\win-unpacked\STEPWISE QBank Extractor.exe`, 225,723,000 bytes, SHA-256 `98C44F5C277195A582F69580C5FC8172141E38A41AB140E6E675C7DF04AEFB34`.
 - Both artifacts contain signer `CN=STEPWISE Development`, thumbprint `98DFB2ADDD37A8C0F23CF3E802E7DB58535973FF`; `UnknownError` remains expected because the self-signed root is not trusted.
 - No real iMD probe, pilot, or bulk export was run during this regression verification.
+
+## 2026-07-21 — Full release audit, real iMD pilot, and final installer
+
+- Diagnosed the nonfunctional installed **Select folder** action: the packaged renderer had no secure preload bridge and silently used browser mock data (`C:\authorized\offline-package`).
+- Corrected two preload defects: the main process referenced the wrong emitted extension, and sandboxed Electron renderers cannot load ESM preload imports. The preload is now bundled as `out/preload/index.cjs` while `sandbox`, `contextIsolation`, and `nodeIntegration: false` remain enforced.
+- Added startup bridge verification, disabled Electron's silent mock fallback, added a package-time preload-entry check, and extended dependency checking to CommonJS `require()` calls.
+- Added `corepack pnpm test:electron`: the real Electron app exposed all 24 typed preload methods, returned the chosen folder through the actual IPC handler with a controlled dialog result, persisted the local source, and restored the project/source after a full restart.
+- Fixed metadata inspection so an unavailable optional SQLite virtual-table module does not discard usable tables. A regression test proves one uninspectable object does not hide a valid question mapping.
+- Added deterministic legacy mapping for `Questions.corrAns`, `Questions.subId`, `Questions.sysId`, and answer rows in `Answers(qId, answerId, answerText)`. An undeclared join remains explicitly approval-bound.
+- Real iMD metadata probe: 65 files, 7 SQLite databases, all seven `quick_check` results `ok`, 200 questions, 974 answer rows, and one mapping candidate. Optional `spellfix1` objects were reported as partial-metadata warnings without loading extensions.
+- Read-only aggregate mapping verification: zero orphan answers, zero questions without answers, zero questions whose `corrAns` lacked a matching `answerId`, and 4–7 answers per question.
+- Real one-question result: valid; four options; exactly one correct answer; explanation present; zero warnings; zero errors.
+- Real exactly-50 pilot: 50 attempted, 50 complete, accepted `true`, and no gate reasons. Bulk export was not run.
+- Source integrity before and after probe/one-question/pilot: 65-file aggregate SHA-256 `CB6992209FA546C07281419F4FE2C4F2FF73599165A4F8EEF3A8F60D6A257252`; unchanged.
+- `corepack pnpm check`: pass; formatting, ESLint, strict TypeScript, 11 Vitest files, and all 48 tests passed.
+- `corepack pnpm test:ui`: pass; both complete browser workflows passed.
+- Final signed `corepack pnpm package:win`: pass. A transient installer file lock caused the first signing attempt to retry; final signature verification passed.
+- `corepack pnpm test:installer`: pass; silent install, real STEPWISE window, no startup error, silent uninstall, and temporary cleanup passed.
+- Final installer: `D:\Qbank\release\STEPWISE-QBank-Extractor-Setup-0.1.0-x64.exe`, 99,942,128 bytes, SHA-256 `094347A04D829F02A1A5AA03C46FE0A2DB7231D6FB6F098A608C58017FC320CE`.
+- Final unpacked executable: `D:\Qbank\release\win-unpacked\STEPWISE QBank Extractor.exe`, 225,723,000 bytes, SHA-256 `98C44F5C277195A582F69580C5FC8172141E38A41AB140E6E675C7DF04AEFB34`.
+- Both final artifacts contain signer `CN=STEPWISE Development`, thumbprint `98DFB2ADDD37A8C0F23CF3E802E7DB58535973FF`; `UnknownError` is the expected untrusted-root result for this self-signed development certificate.

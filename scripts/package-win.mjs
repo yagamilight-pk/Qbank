@@ -23,6 +23,7 @@ async function assertStandaloneBundle(path) {
   const importSpecifiers = [
     ...source.matchAll(/^\s*import(?:[^'";]*?\sfrom\s*)?['"]([^'"]+)['"]/gmu),
     ...source.matchAll(/\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/gu),
+    ...source.matchAll(/\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/gu),
   ].map((match) => match[1]);
   const builtins = new Set([
     ...builtinModules,
@@ -38,6 +39,18 @@ async function assertStandaloneBundle(path) {
   if (unexpected.length > 0) {
     throw new Error(
       `Standalone bundle contains unpackaged runtime imports: ${[...new Set(unexpected)].join(', ')}`,
+    );
+  }
+}
+
+async function assertPreloadEntry(mainPath, preloadPath) {
+  const [mainSource] = await Promise.all([
+    readFile(mainPath, 'utf8'),
+    readFile(preloadPath, 'utf8'),
+  ]);
+  if (!mainSource.includes('../preload/index.cjs')) {
+    throw new Error(
+      'The packaged main process does not reference the emitted preload/index.cjs.',
     );
   }
 }
@@ -144,7 +157,11 @@ await rm(outputRoot, { recursive: true, force: true });
 await rm(outputTempRoot, { recursive: true, force: true });
 await rm(installerPath, { force: true });
 await assertStandaloneBundle(join(rendererOutput, 'main', 'index.js'));
-await assertStandaloneBundle(join(rendererOutput, 'preload', 'index.mjs'));
+await assertStandaloneBundle(join(rendererOutput, 'preload', 'index.cjs'));
+await assertPreloadEntry(
+  join(rendererOutput, 'main', 'index.js'),
+  join(rendererOutput, 'preload', 'index.cjs'),
+);
 await mkdir(stagingRoot, { recursive: true });
 await mkdir(join(stagingRoot, 'build'), { recursive: true });
 await cp(rendererOutput, join(stagingRoot, 'out'), { recursive: true });

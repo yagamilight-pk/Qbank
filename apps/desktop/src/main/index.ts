@@ -156,7 +156,7 @@ async function createWindow(): Promise<void> {
     backgroundColor: '#e9eef1',
     title: 'STEPWISE QBank Extractor',
     webPreferences: {
-      preload: join(import.meta.dirname, '../preload/index.js'),
+      preload: join(import.meta.dirname, '../preload/index.cjs'),
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
@@ -171,6 +171,25 @@ async function createWindow(): Promise<void> {
   mainWindow.webContents.on('will-navigate', (event, url) => {
     const currentUrl = mainWindow?.webContents.getURL();
     if (currentUrl !== undefined && url !== currentUrl) event.preventDefault();
+  });
+  mainWindow.webContents.once('did-finish-load', () => {
+    void mainWindow?.webContents
+      .executeJavaScript("typeof window.stepwise?.bootstrap === 'function'")
+      .then((bridgeReady: unknown) => {
+        if (bridgeReady === true) return;
+        dialog.showErrorBox(
+          'STEPWISE startup error',
+          'The secure desktop bridge did not load. Reinstall STEPWISE using the latest installer.',
+        );
+        app.quit();
+      })
+      .catch((cause: unknown) => {
+        dialog.showErrorBox(
+          'STEPWISE startup error',
+          `The secure desktop bridge could not be verified: ${cause instanceof Error ? cause.message : String(cause)}`,
+        );
+        app.quit();
+      });
   });
   mainWindow.once('ready-to-show', () => mainWindow?.show());
   if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) {

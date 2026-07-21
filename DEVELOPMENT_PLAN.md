@@ -14,6 +14,8 @@
 - Added a complete button-only Local Package UI, persisted mapping/approval state, Android-stage bypass screens, recovery CLI defaults, read-only/mutation tests, torn-stream recovery, and a second Playwright end-to-end workflow.
 - Created and smoke-tested an assisted NSIS installer signed with the non-exportable self-signed `STEPWISE Development` certificate; the public certificate is emitted separately for explicit trust on test machines.
 - Corrected the installed main-process dependency bundle, added a packaging-time unresolved-import guard, and replaced the process-liveness smoke with an installed-window/error-detection regression test.
+- Corrected the sandboxed preload to bundled CommonJS, added real Electron bridge/folder/restart verification, tolerated unavailable optional SQLite virtual-table modules, and implemented the explicitly approved legacy iMD `Questions`/`Answers` mapping.
+- Completed the authorized real iMD metadata probe, one-question verification, and exactly-50 pilot; the pilot passed and bulk export was not run.
 
 ## Remaining / environment-bound
 

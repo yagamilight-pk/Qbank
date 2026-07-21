@@ -80,6 +80,20 @@ type InlineOptionsResult = {
   warning: ValidationIssue | null;
 };
 
+function matchesCorrectAnswer(
+  rawCorrectAnswer: string | null,
+  index: number,
+  ...candidateValues: (string | null)[]
+): boolean {
+  const correct = normalizeText(rawCorrectAnswer ?? '');
+  if (correct.length === 0) return false;
+  if (candidateValues.some((value) => value !== null && normalizeText(value) === correct))
+    return true;
+  if (!/^\d+$/u.test(correct)) return false;
+  const correctIndex = Number(correct);
+  return correctIndex === 0 ? index === 0 : correctIndex >= 1 && index === correctIndex - 1;
+}
+
 function isUnknownRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -146,13 +160,7 @@ function parseInlineOptions(
         : stringField('textPlain', 'text', 'value', 'answer', 'option');
     const id = stringField('id', 'optionId', 'answerId');
     const explicitCorrect = object?.isCorrect ?? object?.correct;
-    const correctByValue =
-      correct.length > 0 &&
-      [label, id, text].some((value) => value !== null && normalizeText(value) === correct);
-    const correctIndex = /^\d+$/u.test(correct) ? Number(correct) : null;
-    const correctByIndex =
-      correctIndex !== null &&
-      (correctIndex === 0 ? index === 0 : correctIndex >= 1 && index === correctIndex - 1);
+    const correctByValue = matchesCorrectAnswer(correct, index, label, id, text);
     return {
       label,
       textHtml: html,
@@ -161,8 +169,7 @@ function parseInlineOptions(
         explicitCorrect === true ||
         explicitCorrect === 1 ||
         (typeof explicitCorrect === 'string' && truthyDatabaseValue(explicitCorrect)) ||
-        correctByValue ||
-        correctByIndex,
+        correctByValue,
       explanationHtml: stringField('explanationHtml', 'rationaleHtml'),
       explanationText: stringField('explanationText', 'explanation', 'rationale'),
     };
@@ -365,6 +372,9 @@ async function buildRecord(input: {
         ).map((optionRow, index) => {
           const html = valueToString(optionRow[profile.options!.htmlColumn ?? '']);
           const text = valueToString(optionRow[profile.options!.textColumn ?? '']);
+          const label =
+            normalizeText(valueToString(optionRow[profile.options!.labelColumn ?? '']) ?? '') ||
+            String.fromCharCode(65 + index);
           const explanationHtml = valueToString(
             optionRow[profile.options!.explanationHtmlColumn ?? ''],
           );
@@ -372,13 +382,18 @@ async function buildRecord(input: {
             optionRow[profile.options!.explanationTextColumn ?? ''],
           );
           return {
-            label:
-              normalizeText(
-                valueToString(optionRow[profile.options!.labelColumn ?? '']) ?? '',
-              ) || String.fromCharCode(65 + index),
+            label,
             textHtml: html,
             textPlain: normalizeText(text ?? (html === null ? '' : htmlToPlainText(html))),
-            isCorrect: truthyDatabaseValue(optionRow[profile.options!.correctColumn ?? '']),
+            isCorrect:
+              profile.options!.correctColumn === null
+                ? matchesCorrectAnswer(
+                    valueToString(row[profile.question.inlineCorrectAnswerColumn ?? '']),
+                    index,
+                    label,
+                    text,
+                  )
+                : truthyDatabaseValue(optionRow[profile.options!.correctColumn]),
             explanationHtml,
             explanationText:
               explanationText === null
@@ -484,7 +499,9 @@ async function buildRecord(input: {
   const validated = validateQuestion(baseRecord, {
     requireOptions: profile.options !== null || profile.question.inlineOptionsColumn !== null,
     requireCorrectAnswer:
-      (profile.options !== null && profile.options.correctColumn !== null) ||
+      (profile.options !== null &&
+        (profile.options.correctColumn !== null ||
+          profile.question.inlineCorrectAnswerColumn !== null)) ||
       profile.question.inlineCorrectAnswerColumn !== null,
   }).question;
   const resolutionWarnings = resolutions.flatMap((resolution): ValidationIssue[] => {
@@ -727,7 +744,8 @@ export async function runLocalPilot(
       metrics: baseMetrics,
       correctAnswerReliable:
         profile.options !== null
-          ? profile.options.correctColumn !== null
+          ? profile.options.correctColumn !== null ||
+            profile.question.inlineCorrectAnswerColumn !== null
           : profile.question.inlineOptionsColumn === null ||
             profile.question.inlineCorrectAnswerColumn !== null,
       failuresUnderstood: baseMetrics.invalid === 0,

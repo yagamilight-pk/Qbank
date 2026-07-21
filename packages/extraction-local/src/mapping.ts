@@ -55,14 +55,18 @@ function relatedObjects(database: SqliteDatabaseReport, questionTable: string): 
     (object) =>
       object.type === 'table' &&
       object.name !== questionTable &&
-      object.foreignKeys.some((foreignKey) => foreignKey.targetTable === questionTable),
+      relatedQuestionIdColumn(object, questionTable) !== null,
   );
 }
 
 function relatedQuestionIdColumn(object: SqliteObject, questionTable: string): string | null {
   return (
     object.foreignKeys.find((foreignKey) => foreignKey.targetTable === questionTable)
-      ?.fromColumn ?? null
+      ?.fromColumn ??
+    columnMatching(object, [
+      /^(?:question|item|mcq)[_-]?id$/iu,
+      /^(?:qid|questionid|itemid)$/iu,
+    ])
   );
 }
 
@@ -79,6 +83,9 @@ function proposedRelatedMappings(
   for (const object of relatedObjects(database, questionTable)) {
     const questionIdColumn = relatedQuestionIdColumn(object, questionTable);
     if (questionIdColumn === null) continue;
+    const declaredRelation = object.foreignKeys.some(
+      (foreignKey) => foreignKey.targetTable === questionTable,
+    );
     const optionFields = bestFields(database, object.name, 'options');
     const explanationFields = bestFields(database, object.name, 'explanation');
     if (explanationFields.length > 0 && optionFields.length === 0) {
@@ -123,6 +130,7 @@ function proposedRelatedMappings(
         questionIdColumn,
         labelColumn: columnMatching(object, [
           /^(option|choice|answer)?[_-]?label$/iu,
+          /^(option|choice|answer)[_-]?id$/iu,
           /^label$/iu,
         ]),
         htmlColumn: html?.column ?? null,
@@ -144,6 +152,10 @@ function proposedRelatedMappings(
           `Related table ${object.name} has multiple option or answer fields.`,
         );
     }
+    if (!declaredRelation && (optionFields.length > 0 || explanationFields.length > 0))
+      ambiguityReasons.push(
+        `Related table ${object.name} uses inferred join ${object.name}.${questionIdColumn} → ${questionTable}; the database declares no foreign key.`,
+      );
   }
   if (optionMappings.length > 1)
     ambiguityReasons.push('Multiple related option tables are plausible.');
@@ -198,10 +210,10 @@ export function detectMappingCandidates(
               inlineOptionsColumn: options[0]?.column ?? null,
               inlineCorrectAnswerColumn: correct[0]?.column ?? null,
               subjectColumn:
-                taxonomy.find((field) => /subject|specialty/iu.test(field.column))?.column ??
-                null,
+                taxonomy.find((field) => /subject|specialty|^subid$/iu.test(field.column))
+                  ?.column ?? null,
               systemColumn:
-                taxonomy.find((field) => /system/iu.test(field.column))?.column ?? null,
+                taxonomy.find((field) => /system|^sysid$/iu.test(field.column))?.column ?? null,
               topicColumn:
                 taxonomy.find((field) => /topic|category/iu.test(field.column))?.column ?? null,
               bankIdColumn: bank[0]?.column ?? null,

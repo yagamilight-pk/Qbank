@@ -4,7 +4,7 @@ Last updated: 2026-07-21 (Asia/Karachi)
 
 ## Current phase
 
-The standalone offline Local Package implementation is complete, tested, packaged, and launch-smoke verified. The copied iMD source has not been content-sampled, piloted, or bulk-exported. Real extraction remains intentionally stopped before the metadata-only probe and operator mapping approval.
+The standalone offline Local Package implementation is complete, audited, tested, packaged, and installed-launch verified. The authorized copied iMD source passed its metadata probe, one-question verification, and exactly-50 pilot. Bulk export was not run.
 
 ## Just completed
 
@@ -22,10 +22,13 @@ The standalone offline Local Package implementation is complete, tested, package
 - Fixed the installed-app `ERR_MODULE_NOT_FOUND` startup defect by bundling `zod`, `@stepwise/extraction-local`, and `@stepwise/reporting` into the main process.
 - Added a packaging guard that rejects non-Electron/non-Node runtime imports and a reusable installed-app smoke that requires the real STEPWISE window while rejecting startup error dialogs/output.
 - Verified installer/application signer thumbprints, exported only the public certificate, and passed silent install → real application window → silent uninstall cleanup.
+- Corrected the sandboxed Electron preload format and removed the installed app's silent browser-mock fallback; the real secure bridge, folder selection, and restart persistence now have a dedicated Electron smoke.
+- Preserved usable database metadata when optional `spellfix1` virtual tables cannot be loaded and added deterministic legacy `Questions`/`Answers` mapping with explicit inferred-join approval.
+- Probed `D:\Qbank\local-input\imd-files`, approved the single supported mapping after aggregate join validation, passed one valid question and the exactly-50 pilot, and confirmed the 65-file source manifest remained unchanged.
 
 ## Active task
 
-No real extraction is running. The next in-scope step is a metadata-only probe of `D:\Qbank\local-input\imd-files`, followed by human review and approval of the detected mapping. Do not run a real pilot or bulk export before that approval.
+No extraction is running. The real pilot passed, but bulk export remains stopped. The installed UI still requires its own project-local mapping approval and one-question approval before bulk can unlock; those approvals persist after the operator performs them in that project.
 
 ## Standalone runtime status
 
@@ -42,21 +45,24 @@ No real extraction is running. The next in-scope step is a metadata-only probe o
 ```powershell
 corepack pnpm check
 corepack pnpm test:ui
+corepack pnpm test:electron
 corepack pnpm package:win
+corepack pnpm test:installer
 ```
 
-Do not run `local:pilot`, `local:export`, or the real UI bulk action until the operator approves the metadata-derived mapping.
+Do not run `local:export` or the real UI bulk action unless the operator intentionally starts bulk after reviewing the passed pilot.
 
 ## Current verification baseline
 
 - Formatting, ESLint, and strict TypeScript: pass.
-- Vitest: 11 files, 46 tests passed.
+- Vitest: 11 files, 48 tests passed.
 - Playwright: 2 complete UI workflows passed (original mock Gate Rail plus Local Package).
+- Real Electron smoke: secure bridge, 24 typed methods, folder selection, persisted local state, and full restart passed.
 - Electron/Vite production build, Windows NSIS installer, and unpacked packaging: pass.
 - Signed installer smoke: install exit 0; expected STEPWISE window appeared after 12 seconds; no error dialog or startup exception; uninstall exit 0; temporary installation removed.
 - Installer: `D:\Qbank\release\STEPWISE-QBank-Extractor-Setup-0.1.0-x64.exe`.
-- Installer size: 99,941,552 bytes.
-- Installer SHA-256: `4FB83228A1B98177591F5A85FF58B8E55C793EC641D256CBFD0AA6BA05363D94`.
+- Installer size: 99,942,128 bytes.
+- Installer SHA-256: `094347A04D829F02A1A5AA03C46FE0A2DB7231D6FB6F098A608C58017FC320CE`.
 - Executable: `D:\Qbank\release\win-unpacked\STEPWISE QBank Extractor.exe`.
 - Executable size: 225,723,000 bytes.
 - Executable SHA-256: `98C44F5C277195A582F69580C5FC8172141E38A41AB140E6E675C7DF04AEFB34`.
@@ -65,7 +71,7 @@ Do not run `local:pilot`, `local:export`, or the real UI bulk action until the o
 
 ## Remaining decisions and external blockers
 
-- Operator must review and approve the mapping produced by the real metadata-only probe. This is the only decision needed before the one-question test.
+- No additional implementation decision is required for local extraction. In each new installed-app project, the operator must still confirm the displayed mapping and one-question comparison before the persisted gates unlock.
 - A CA-issued code-signing identity is still required for a publicly trusted external release. The current development installer is signed but reports an untrusted root until its public certificate is explicitly trusted on the target machine.
 - Live Android adapter verification remains optional and separately requires an authorized APK/account/device; it is not required for the complete local package route.
 - A production import contract remains absent by design.
@@ -78,4 +84,4 @@ Do not run `local:pilot`, `local:export`, or the real UI bulk action until the o
 
 ## Resume instructions
 
-Read `PROJECT_CHECKLIST.md`, this file, `progress/VERIFICATION_LOG.md`, `AGENTS.md`, `ARCHITECTURE.md`, and `SECURITY.md`. Preserve the source read-only boundary. The immediate next action, only after operator direction, is metadata-only probe; stop again for mapping approval before reading question records.
+Read `PROJECT_CHECKLIST.md`, this file, `progress/VERIFICATION_LOG.md`, `AGENTS.md`, `ARCHITECTURE.md`, and `SECURITY.md`. Preserve the source read-only boundary. The next content action is bulk export only when the operator deliberately starts it; the verified pilot artifacts remain under ignored `local-output`.
